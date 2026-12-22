@@ -11,7 +11,8 @@ Feature: Import a Takeout
     - A video too large for a part comes on its own, without its folder: it belongs to the only
       photo of its name.
     - What is in Google's trash is left out. A file that belongs to no photo is reported.
-    - A Takeout is deleted after its import only when that was asked for and every part was read.
+    - A Takeout is deleted after its import only when that was asked for, every part was read, and
+      there was a photo in it (one without any is an export of something else).
 
   Scenario: A photo and its metadata in one part
     Given the Takeout "spring" holds
@@ -155,6 +156,13 @@ Feature: Import a Takeout
     When "spring" is imported and deleted
     Then the Takeout "spring" is still there
     And the import has 1 failed part
+
+  Scenario: A Takeout without a photo is never deleted
+    Given the Takeout "letters" holds
+      | part  | file                 | link |
+      | 1.zip | Mail/all letters.txt |      |
+    When "letters" is imported and deleted
+    Then the Takeout "letters" is still there
 
   Scenario: Files out of reach fail no part
     Given the Takeout "spring" holds
