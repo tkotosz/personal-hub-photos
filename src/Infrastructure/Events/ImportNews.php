@@ -26,6 +26,7 @@ final readonly class ImportNews
             'text' => $failed === 0
                 ? $text
                 : sprintf('%s %d of %d parts could not be read.', $text, $failed, $import->parts),
+            'link' => '/photos',
             'urgency' => $failed === 0 ? 'low' : 'normal',
         ];
     }
