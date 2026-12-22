@@ -1,0 +1,31 @@
+query PhotosFind($from: DateTime, $to: DateTime, $near: PhotosNearInput, $person: String, $text: String, $kind: PhotoKind, $first: Int, $after: String)
+@mcpTool(name: "photos_find", description: "Finds the owner's photos and videos in Google Photos, the latest taken first: taken from `from` until before `to` (ISO 8601), near a point ({latitude, longitude, meters}), showing a `person` Google recognized, or with a `text` in the file's name or description. `link` opens one in Google Photos; the pictures themselves are not here. Page with `after` = the previous page's endCursor (at most 100 a page).") {
+  photos(first: $first, after: $after, filter: { from: $from, to: $to, near: $near, person: $person, text: $text, kind: $kind }) {
+    nodes { id link fileName kind takenAt position { latitude longitude } description people durationSeconds }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+}
+
+query PhotosGet($id: ID!)
+@mcpTool(name: "photos_get", description: "Reads one photo or video by its id: when and where it was taken, who is on it, its size, its camera, and the link that opens it in Google Photos. Null when there is none.") {
+  photo(id: $id) {
+    id link fileName kind takenAt position { latitude longitude } description people width height durationSeconds camera
+  }
+}
+
+query PhotosImports($first: Int)
+@mcpTool(name: "photos_imports", description: "Lists the imports of Google Takeouts, newest first, and how far each is: the parts read and failed, the photos new and in all. `finishedAt` is null while one runs.") {
+  photoImports(first: $first) {
+    id directory deletesTakeout requestedAt finishedAt parts partsRead failedParts { path problem }
+    newPhotos photos withoutThumbnail editedCopies clips leftOver
+  }
+}
+
+mutation PhotosImport($directory: String!, $deletesTakeout: Boolean! = false)
+@mcpTool(name: "photos_import", description: "Starts the import of a Google Takeout whose parts are in a directory of the hub's files (photos/imports/<name>). It runs on its own for minutes to hours; photos_imports tells how far it is. A photo already known is updated, never doubled. `deletesTakeout`: whether the directory is deleted once every part of it was read. userErrors explains a refused directory.") {
+  importPhotos(input: { directory: $directory, deletesTakeout: $deletesTakeout }) {
+    import { id directory parts partsRead requestedAt }
+    userErrors { path code message }
+  }
+}

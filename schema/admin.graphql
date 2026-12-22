@@ -1,0 +1,144 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@shareable"])
+
+"Point in time, UTC, ISO 8601 with milliseconds."
+scalar DateTime
+
+enum PhotoKind {
+  PHOTO
+  VIDEO
+}
+
+"A point on Earth, in degrees."
+type PhotoPosition {
+  latitude: Float!
+  longitude: Float!
+}
+
+"A photo or a video in the owner's Google Photos. The file itself is only there."
+type Photo {
+  id: ID!
+  "Opens it in Google Photos."
+  link: String!
+  "The name it was uploaded with."
+  fileName: String!
+  kind: PhotoKind!
+  takenAt: DateTime!
+  position: PhotoPosition
+  "The caption the owner wrote."
+  description: String
+  "The names Google recognized on it."
+  people: [String!]!
+  "In pixels, as shown (turned upright)."
+  width: Int
+  height: Int
+  "How long a video is."
+  durationSeconds: Float
+  camera: String
+  "A small picture of it: WebP in Base64, its longer side at most 400 pixels. Null when none could be made."
+  thumbnail: String
+}
+
+type PhotoConnection {
+  nodes: [Photo!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+"How many photos were taken in a month."
+type PhotoMonth {
+  "2026-07, in UTC"
+  month: String!
+  count: Int!
+}
+
+"A part of a Takeout that could not be read."
+type PhotoImportFailedPart {
+  path: String!
+  problem: String!
+}
+
+"The import of one Google Takeout, and how far it is. The counts grow while it runs."
+type PhotoImport {
+  id: ID!
+  "In the hub's files."
+  directory: String!
+  "Whether the directory is deleted once every part of it was read."
+  deletesTakeout: Boolean!
+  requestedAt: DateTime!
+  "Null while it runs."
+  finishedAt: DateTime
+  parts: Int!
+  partsRead: Int!
+  failedParts: [PhotoImportFailedPart!]!
+  "The photos it brought first."
+  newPhotos: Int!
+  "The photos in it, new and known."
+  photos: Int!
+  withoutThumbnail: Int!
+  "The edited copies found: each one's picture is shown in place of its original's. Null while it runs."
+  editedCopies: Int
+  "The clips of motion photos, which belong to their photos. Null while it runs."
+  clips: Int
+  "The files that belong to no photo. Null while it runs."
+  leftOver: [String!]
+}
+
+type PageInfo @shareable {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type UserError @shareable {
+  path: [String!]
+  code: String!
+  message: String!
+}
+
+type PhotoImportPayload {
+  import: PhotoImport
+  userErrors: [UserError!]!
+}
+
+"Photos taken at most so far from a point."
+input PhotosNearInput {
+  latitude: Float!
+  longitude: Float!
+  "1 to 1,000,000."
+  meters: Float! = 1000
+}
+
+"Photos that meet everything given."
+input PhotoFilterInput {
+  "Taken then or later."
+  from: DateTime
+  "Taken before then."
+  to: DateTime
+  near: PhotosNearInput
+  "A name Google recognized, or a part of it."
+  person: String
+  "A part of the file's name or the description."
+  text: String
+  kind: PhotoKind
+}
+
+input ImportPhotosInput {
+  "The directory in the hub's files that holds the parts of a Takeout: photos/imports/<name>."
+  directory: String!
+  "Deletes the directory once every part of it was read."
+  deletesTakeout: Boolean! = false
+}
+
+type Query {
+  "The latest taken first."
+  photos(first: Int = 20, after: String, filter: PhotoFilterInput): PhotoConnection!
+  photo(id: ID!): Photo
+  "The months that have photos, the latest first."
+  photoMonths(filter: PhotoFilterInput): [PhotoMonth!]!
+  "Newest first."
+  photoImports(first: Int = 20): [PhotoImport!]!
+}
+
+type Mutation {
+  "Starts the import of a Google Takeout. One of the same directory that runs is given back; one with failed parts goes on with those."
+  importPhotos(input: ImportPhotosInput!): PhotoImportPayload!
+}

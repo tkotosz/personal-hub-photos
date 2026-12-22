@@ -1,0 +1,174 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Presentation\Http\GraphQL;
+
+use App\Application\CountPhotos\CountPhotos;
+use App\Application\CountPhotos\ReadModel\MonthCount;
+use App\Application\ListImports\Data\ImportsQuery;
+use App\Application\ListImports\ListImports;
+use App\Application\ListPhotos\Data\PhotosQuery;
+use App\Application\ListPhotos\ListPhotos;
+use App\Application\ShowPhoto\Data\PhotoQuery;
+use App\Application\ShowPhoto\ShowPhoto;
+use App\Application\StartImport\Data\TakeoutToImport;
+use App\Application\StartImport\StartImport;
+use App\Domain\Import;
+use App\Domain\NoSuchDirectory;
+use App\Domain\NoSuchPhoto;
+use App\Domain\Thumbnails;
+use PersonalHub\Sdk\GraphQL\Connection;
+use RuntimeException;
+use Tkotosz\GraphQLFederation\Subgraph;
+use Turnout\Pipeline\BrokenPipe;
+use Turnout\Pipelines;
+
+use function Safe\file_get_contents;
+
+/**
+ * The admin GraphQL subgraph (`schema/admin.graphql`, a Federation v2 subgraph): each field that
+ * needs one resolved by running a use case. Expected problems come back as `userErrors`; a store
+ * that is down (a `BrokenPipe`) is a GraphQL error, as the conventions say.
+ */
+final class AdminSubgraph
+{
+    private ?Subgraph $subgraph = null;
+
+    public function __construct(private readonly Pipelines $pipelines, private readonly Thumbnails $thumbnails)
+    {
+    }
+
+    public function subgraph(): Subgraph
+    {
+        return $this->subgraph ??= new Subgraph(
+            sdl: file_get_contents(dirname(__DIR__, 4) . '/schema/admin.graphql'),
+            resolvers: [
+                'Query.photos' => fn (mixed $root, array $args): array => $this->photos($args),
+                'Query.photo' => fn (mixed $root, array $args): ?array => $this->photo($args),
+                'Query.photoMonths' => fn (mixed $root, array $args): array => $this->months($args),
+                'Query.photoImports' => fn (mixed $root, array $args): array => $this->imports($args),
+                'Photo.thumbnail' => fn (mixed $photo): ?string => $this->thumbnail($photo),
+                'Mutation.importPhotos' => fn (mixed $root, array $args): array => $this->import($args),
+            ],
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function photos(array $args): array
+    {
+        $after = Connection::decodeCursor(is_string($args['after'] ?? null) ? $args['after'] : null);
+        $page = $this->pipelines->run(
+            ListPhotos::class,
+            new PhotosQuery(FilterInput::of($args), self::first($args), $after),
+        );
+        if ($page instanceof BrokenPipe) {
+            throw new RuntimeException('The photos could not be read', 0, $page->exception);
+        }
+        $last = $page->photos === [] ? null : $page->photos[array_key_last($page->photos)];
+
+        return [
+            'nodes' => array_map(PhotoAnswer::of(...), $page->photos),
+            'pageInfo' => [
+                'hasNextPage' => $page->hasNextPage,
+                'endCursor' => $last === null ? null : Connection::encodeCursor($last->id),
+            ],
+            'totalCount' => $page->totalCount,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>|null
+     */
+    private function photo(array $args): ?array
+    {
+        $photo = $this->pipelines->run(
+            ShowPhoto::class,
+            new PhotoQuery(is_string($args['id'] ?? null) ? $args['id'] : ''),
+        );
+        if ($photo instanceof BrokenPipe) {
+            throw new RuntimeException('The photo could not be read', 0, $photo->exception);
+        }
+
+        return $photo instanceof NoSuchPhoto ? null : PhotoAnswer::of($photo);
+    }
+
+    private function thumbnail(mixed $photo): ?string
+    {
+        $id = is_array($photo) ? ($photo[PhotoAnswer::THUMBNAIL_ID] ?? null) : null;
+        $webp = is_string($id) ? $this->thumbnails->get($id) : null;
+
+        return $webp === null ? null : base64_encode($webp);
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return list<array<string, mixed>>
+     */
+    private function months(array $args): array
+    {
+        $months = $this->pipelines->run(CountPhotos::class, FilterInput::of($args));
+        if ($months instanceof BrokenPipe) {
+            throw new RuntimeException('The photos could not be counted', 0, $months->exception);
+        }
+
+        return array_map(
+            static fn (MonthCount $month): array => ['month' => $month->month, 'count' => $month->count],
+            $months->months,
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return list<array<string, mixed>>
+     */
+    private function imports(array $args): array
+    {
+        $latest = $this->pipelines->run(ListImports::class, new ImportsQuery(self::first($args)));
+        if ($latest instanceof BrokenPipe) {
+            throw new RuntimeException('The imports could not be read', 0, $latest->exception);
+        }
+
+        return array_map(ImportAnswer::of(...), $latest->imports);
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function import(array $args): array
+    {
+        $input = is_array($args['input'] ?? null) ? $args['input'] : [];
+        $import = $this->pipelines->run(StartImport::class, new TakeoutToImport(
+            is_string($input['directory'] ?? null) ? $input['directory'] : '',
+            ($input['deletesTakeout'] ?? false) === true,
+        ));
+
+        return match (true) {
+            $import instanceof Import => ['import' => ImportAnswer::of($import), 'userErrors' => []],
+            $import instanceof NoSuchDirectory => ['import' => null, 'userErrors' => [[
+                'path' => ['input', 'directory'],
+                'code' => 'NO_SUCH_DIRECTORY',
+                'message' => 'There is no such directory with files in it under photos/imports/.',
+            ]]],
+            $import instanceof BrokenPipe => throw new RuntimeException(
+                'The import could not be started',
+                0,
+                $import->exception,
+            ),
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return int<1, 100>
+     */
+    private static function first(array $args): int
+    {
+        return max(1, min(100, Connection::first(is_int($args['first'] ?? null) ? $args['first'] : null)));
+    }
+}

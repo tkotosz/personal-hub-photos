@@ -1,0 +1,131 @@
+# photos
+
+A [personal-hub](https://github.com/tkotosz/personal-hub) service: the owner's photos and videos in
+Google Photos, as references. For each one it knows when and where it was taken, who is on it, its
+size and camera, the link that opens it in Google Photos, and a small thumbnail. The photos
+themselves stay in Google Photos.
+
+It is built with the [Turnout](https://turnout.readthedocs.io/) framework and meets the platform's
+service contract (personal-hub `docs/architecture.md`, section 7).
+
+- **Admin GraphQL** at `/graphql/admin`: a Federation v2 subgraph (`schema/admin.graphql`): photos by
+  time, place, person, text and kind; how many each month has; the imports; starting an import.
+- **Tools** at `/mcp-tools/admin.graphql`: `photos_find`, `photos_get`, `photos_imports`,
+  `photos_import`.
+- **Events** as CloudEvents: `photos.import.finished` and `photos.notification.requested` at the end
+  of an import. There is no event for each photo, and the service consumes none.
+- `GET /health`, `GET /metrics` (Prometheus text, `photos_…`).
+- **Logs** as JSON lines, **traces** through OpenTelemetry, **failed runs** kept to replay (below).
+
+## Importing a Takeout
+
+Google gives an app no way to read all of a person's photos. What it offers is
+[Google Takeout](https://takeout.google.com/): an export of Google Photos as ZIP files.
+
+1. Put the export's files into a directory of the hub's files: `photos/imports/<name>/`.
+2. Ask for the import: the tool `photos_import`, or the mutation `importPhotos`.
+3. The importer reads one part after another: it copies the part to its own disk, keeps what Google
+   says about each photo, makes a thumbnail of each file, and deletes the copy.
+4. At the end the owner gets a notification with the counts. `photoImports` has the report.
+
+What to know about it:
+
+- A photo is known by its link. Importing the same photo again updates it, and never doubles it.
+- A photo deleted in Google Photos stays known here: an export does not say what was deleted.
+- An export names files in its own way, and that is the only thing that says which belong together
+  (`src/Domain/TakeoutNames.php`): the metadata file of each photo, edited copies, the clips of
+  motion photos, and videos that are a part of their own.
+- An edited copy is what Google Photos shows, so its thumbnail is the one kept.
+- Everything Google says about a photo is kept as it came (`photos.metadata`), as the export is
+  deleted some day.
+- An importer that is stopped reads the part it was in again. A part that stopped it five times, that
+  is damaged or that is gone counts as failed, and the import goes on. Asking for the same directory
+  again reads the failed parts again.
+- With `deletesTakeout` the directory is deleted at the end, but only when every part was read.
+
+**The thumbnails** are WebP files in `var/thumbnails`, at most 400 pixels, about 10 KB each. After
+each part they are also packed into one ZIP file in the hub's files (`photos/thumbnails/…`). On a
+new disk `vendor/bin/turnout thumbnails:restore` brings them back.
+
+## Working on it
+
+```sh
+make test      # Behat and PHPUnit, with a PostgreSQL of their own
+make lint      # PHPStan (level max, the layers) and PHPCS
+```
+
+They need only Docker. To run a checkout on a local personal-hub: `make dev service=photos` there;
+its `make contract-verify` checks the service with the others.
+
+This repository is public: tests and examples use invented people, places and dates, and pictures
+made by the tests.
+
+## The image
+
+`tkotosz/personal-hub-photos:X.Y.Z`, published by the release `vX.Y.Z`. HTTP on port 8080:
+`/graphql/admin`, `/mcp-tools/admin.graphql`, `/health`, `/metrics`.
+
+| Setting | What it is |
+|---|---|
+| `DATABASE_URL` | PostgreSQL, `postgresql://user:password@host:5432/database` |
+| `MESSAGE_BROKER_URL` | RabbitMQ with the events exchange, `amqp://user:password@host:5672/%2f` (the worker) |
+| `FILES_URL` | The hub's files service, `http://files:8080` |
+| `SERVICE_TOKEN` | The service's token there; its own folder is `photos/` |
+| `LOG_LEVEL` | The lowest level written: `debug`, `info` (default), `notice`, `warning`, `error` |
+| `OTEL_*` | OpenTelemetry's own settings; off without `OTEL_PHP_AUTOLOAD_ENABLED=true` |
+
+| Command | When |
+|---|---|
+| (the image's own) | The HTTP server |
+| `vendor/bin/turnout db:migrate` | Once before each new version starts |
+| `vendor/bin/turnout worker:run` | Always running: sends the events |
+| `vendor/bin/turnout imports:run` | Always running, once: reads the Takeouts asked for |
+| `vendor/bin/turnout thumbnails:restore` | By hand, after the thumbnails' volume was lost |
+
+| It writes to | What is there |
+|---|---|
+| `/app/var/thumbnails` | The thumbnails: the importer writes them, the HTTP server reads them. A volume. |
+| `/app/var/work` | The part being read, up to the size of the largest part (some GB). On a disk, not in memory. |
+| `/app/var/traces` | The failed runs (below). A volume. |
+| `/tmp` | Small temporary files |
+
+## Failed runs
+
+A run where a step threw (a request, a command, a use case run from a resolver) is kept as a file in `var/traces/`, on the volume `photos-traces` (it lasts across versions). Only the failed runs,
+without values (requests and data may be personal): what ran, on which rail, how long, and what
+threw where. At most 200 a pipeline, the oldest removed first. The tests keep none.
+
+The log line of a step that threw names its run (`runId` beside `traceId`);
+so does its span in the monitoring (`turnout.run_id`). The run's file is
+`var/traces/<pipeline>/<runId>.json`, its pipeline's document in `var/traces/_pipelines/`.
+
+To replay one, copy the pipeline's folder and `_pipelines/` from where it runs (personal-hub's
+`bin/run-fetch photos <run id>` does, and prints the folder), then, here, on the host:
+
+```sh
+vendor/bin/turnout view --traces <that folder>   # on boards, in the browser
+vendor/bin/turnout run <run id> --traces <that folder>   # as text
+```
+
+In a running container: `vendor/bin/turnout runs --failed`.
+
+## Layout and tests
+
+See `AGENTS.md`. `src/Domain/`, `src/Application/<UseCase>/`, `src/Infrastructure/` (PostgreSQL, the
+hub's files, vips and ffmpeg, in memory), and the ways in: `src/Presentation/Http/` and
+`src/Presentation/Cli/`. Tests: `features/` (Behat), `tests/Unit/`, `tests/Ports/`,
+`tests/Contract/` (in memory and PostgreSQL), `tests/Adapters/` (real ZIP files and pictures),
+`tests/EndToEnd/`; the layers and the conventions in `tests/Architecture/`.
+
+## Dependency updates on GitHub
+
+After the first push to `main`, let CI run. Check the job names in `.github/ci-ruleset.json`
+against the results. From the new repository, run `bash .github/setup-dependabot.sh` with
+`jq` and the GitHub CLI signed in as a repository administrator. This creates the default
+branch ruleset if needed and verifies required checks, Dependabot alerts, automatic security
+updates and auto-merge. If existing rules are missing checks, update them and run it again.
+
+Dependabot checks Composer daily and GitHub Actions monthly. Security fixes are grouped
+separately. The daily Composer audit can flag advisories before GitHub offers a fix.
+Dependabot pull requests merge when required checks pass. A failed CI run mentions the
+repository owner on the pull request.
