@@ -15,7 +15,6 @@ use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 use function Safe\file_get_contents;
-use function Safe\filesize;
 use function Safe\preg_match;
 use function Safe\unlink;
 
@@ -143,16 +142,20 @@ final readonly class CommandPictures implements Pictures
         return $exit === 0 ? mb_scrub($process->getOutput()) : null;
     }
 
-    /** The thumbnail a tool wrote, and its file deleted; null when it wrote none. */
+    /**
+     * The thumbnail a tool wrote, and its file deleted; null when it wrote none. A file is no proof:
+     * asked for a moment after a video's end, some versions of ffmpeg write a WebP file with no picture.
+     */
     private static function take(string $file): ?string
     {
         if (!is_file($file)) {
             return null;
         }
-        $webp = filesize($file) === 0 ? null : file_get_contents($file);
+        $webp = file_get_contents($file);
         unlink($file);
+        $hasPicture = str_starts_with($webp, 'RIFF') && substr($webp, 8, 7) === 'WEBPVP8';
 
-        return $webp;
+        return $hasPicture ? $webp : null;
     }
 
     private static function field(string $header, string $name): ?string
