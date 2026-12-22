@@ -24,7 +24,8 @@ use Psr\Clock\ClockInterface;
  * - a motion photo's clip belongs to its photo, whose picture stays;
  * - anything else is reported.
  *
- * The Takeout is deleted when that was asked for and every part was read.
+ * The Takeout is deleted when that was asked for, every part was read, and there was a
+ * photo in it: one without any is an export of something else, which is nobody's to delete here.
  */
 final readonly class EndImport
 {
@@ -67,7 +68,7 @@ final readonly class EndImport
             new ImportReport($edited, $clips, $leftOver),
             $this->clock->now(),
         );
-        if ($finished->deletesTakeout && $finished->failedParts === []) {
+        if ($finished->deletesTakeout && $finished->failedParts === [] && $finished->photos > 0) {
             $this->takeouts->delete($finished->directory);
         }
 

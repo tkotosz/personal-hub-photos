@@ -41,7 +41,8 @@ What to know about it:
 - An importer that is stopped reads the part it was in again. A part that stopped it five times, that
   is damaged or that is gone counts as failed, and the import goes on. Asking for the same directory
   again reads the failed parts again.
-- With `deletesTakeout` the directory is deleted at the end, but only when every part was read.
+- With `deletesTakeout` the directory is deleted at the end, but only when every part was read and
+  there was a photo in it.
 
 **The thumbnails** are WebP files in `var/thumbnails`, at most 400 pixels, about 10 KB each. After
 each part they are also packed into one ZIP file in the hub's files (`photos/thumbnails/…`). On a

@@ -62,7 +62,7 @@ type PhotoImport {
   id: ID!
   "In the hub's files."
   directory: String!
-  "Whether the directory is deleted once every part of it was read."
+  "Whether the directory is deleted once every part of it was read (one without a photo is kept)."
   deletesTakeout: Boolean!
   requestedAt: DateTime!
   "Null while it runs."
