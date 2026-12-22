@@ -222,6 +222,7 @@ final class ImportsTest extends TestCase
                 'dedupeKey' => "import-finished:$id:1797940800",
                 'title' => 'Photos imported',
                 'text' => '1 new, 1 in all.',
+                'link' => '/photos',
                 'urgency' => 'low',
             ]],
         ], $events);
