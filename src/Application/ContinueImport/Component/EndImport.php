@@ -42,13 +42,16 @@ final readonly class EndImport
         $edited = 0;
         $clips = 0;
         $leftOver = [];
-        foreach ($this->imports->waiting($import->id) as $file) {
+        foreach ($this->originalsFirst($import->id) as $file) {
             if ($file->isLoose()) {
                 $photo = $this->photoOfLoose($import->id, $file);
                 if ($photo !== null) {
                     $this->photos->keepPicture($photo, $file->picture);
                     continue;
                 }
+            } elseif (($described = $this->photoOf($import->id, $file->folder, $file->name)) !== null) {
+                $this->photos->keepPicture($described, $file->picture);
+                continue;
             } elseif (($original = $this->originalOf($import->id, $file)) !== null) {
                 // one nothing could be made a thumbnail of would only take the original's away
                 if ($file->picture->thumbnail !== null) {
@@ -88,7 +91,32 @@ final readonly class EndImport
 
         return $original === null
             ? null
-            : $this->imports->photoDescribedBy($importId, $file->folder, TakeoutNames::metadataOf($original));
+            : $this->photoOf($importId, $file->folder, $original);
+    }
+
+    /** The photo of a file, under any of the names its metadata can have. */
+    private function photoOf(string $importId, string $folder, string $name): ?string
+    {
+        foreach (TakeoutNames::metadataNamesOf($name) as $metadata) {
+            $photo = $this->imports->photoDescribedBy($importId, $folder, $metadata);
+            if ($photo !== null) {
+                return $photo;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return list<WaitingFile> the edited copies last: their picture takes the place of the original's */
+    private function originalsFirst(string $importId): array
+    {
+        $isEdited = static fn (WaitingFile $file): bool => TakeoutNames::originalOf($file->name) !== null;
+        $files = $this->imports->waiting($importId);
+
+        return [
+            ...array_filter($files, static fn (WaitingFile $file): bool => !$isEdited($file)),
+            ...array_filter($files, $isEdited),
+        ];
     }
 
     private function photoOfClip(string $importId, WaitingFile $file): ?string

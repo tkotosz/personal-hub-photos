@@ -59,7 +59,9 @@ final class KeepFiles implements TakeoutReader
             $this->made[$id] = true;
             $picture = $picture->withThumbnail($id);
         }
-        $photoId = $this->imports->photoDescribedBy($this->importId, $folder, TakeoutNames::metadataOf($name));
+        // the photo's own name first; a name without its ending only at the import's end (`EndImport`)
+        $photoId = $this->imports->photoDescribedBy($this->importId, $folder, TakeoutNames::metadataNamesOf($name)[0])
+            ?? $this->imports->photoDescribedBy($this->importId, $folder, TakeoutNames::metadataOf($name));
         if ($photoId === null) {
             $this->imports->wait($this->importId, new WaitingFile($folder, $name, $picture));
         } else {
