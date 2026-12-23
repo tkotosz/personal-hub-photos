@@ -3653,16 +3653,16 @@
         },
         {
             "name": "tkotosz/personal-hub-flysystem",
-            "version": "0.1.0",
+            "version": "0.1.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/tkotosz/personal-hub-flysystem.git",
-                "reference": "1e62dfefcdc2fe5004ce7f86be63ee537a6398f3"
+                "reference": "5da49a570d76efca418f64df5a3851233865ea68"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/tkotosz/personal-hub-flysystem/zipball/1e62dfefcdc2fe5004ce7f86be63ee537a6398f3",
-                "reference": "1e62dfefcdc2fe5004ce7f86be63ee537a6398f3",
+                "url": "https://api.github.com/repos/tkotosz/personal-hub-flysystem/zipball/5da49a570d76efca418f64df5a3851233865ea68",
+                "reference": "5da49a570d76efca418f64df5a3851233865ea68",
                 "shasum": ""
             },
             "require": {
@@ -3702,10 +3702,10 @@
             ],
             "support": {
                 "issues": "https://github.com/tkotosz/personal-hub-flysystem/issues",
-                "source": "https://github.com/tkotosz/personal-hub-flysystem/tree/0.1.0"
+                "source": "https://github.com/tkotosz/personal-hub-flysystem/tree/0.1.1"
             },
-            "time": "2026-12-13T15:06:24+00:00",
-            "published-time": "2026-12-13T15:09:30+00:00"
+            "time": "2026-12-23T07:29:41+00:00",
+            "published-time": "2026-12-23T07:29:46+00:00"
         },
         {
             "name": "tkotosz/personal-hub-sdk",
