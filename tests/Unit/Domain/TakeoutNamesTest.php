@@ -27,6 +27,17 @@ final class TakeoutNamesTest extends TestCase
         yield ['x.MP.jpg', 'x.MP.jpg.supplemental-metadata.json'];
     }
 
+    public function testEveryNameTheMetadataOfAFileCanHave(): void
+    {
+        self::assertSame([
+            'beach(2).jpg.supplemental-metadata.json',
+            'beach.jpg.supplemental-metadata(2).json',
+            'beach(2).supplemental-metadata.json',
+            'beach.supplemental-metadata(2).json',
+        ], TakeoutNames::metadataNamesOf('beach(2).jpg'));
+        self::assertSame(['beach.supplemental-metadata.json'], TakeoutNames::metadataNamesOf('beach'));
+    }
+
     #[DataProvider('originals')]
     public function testTheOriginalOfAnEditedCopy(string $file, ?string $original): void
     {

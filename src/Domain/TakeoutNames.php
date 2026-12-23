@@ -12,6 +12,10 @@ use Tkotosz\NoThrow\NoThrow;
  * - `beach.jpg` is described by `beach.jpg.supplemental-metadata.json`;
  * - a second file of that name in the folder is `beach(1).jpg`, described by
  *   `beach.jpg.supplemental-metadata(1).json`: the number moves;
+ * - a photo whose own name ends in a number keeps it there: `beach(0).jpg` is described by
+ *   `beach(0).jpg.supplemental-metadata.json`;
+ * - a photo whose own name has no ending gets one, and its metadata does not: `beach.jpg` is
+ *   described by `beach.supplemental-metadata.json`;
  * - `beach-edited.jpg` is the edited copy of `beach.jpg`, and has no metadata of its own; the word
  *   is in the language of the account (`-szerkesztve`, `-bearbeitet`);
  * - the clip of a motion photo has the photo's name with another ending (`beach.MP4` of `beach.HEIC`);
@@ -21,7 +25,7 @@ final readonly class TakeoutNames
 {
     private const string METADATA = '.supplemental-metadata';
 
-    /** The metadata file that describes a photo's or video's file. */
+    /** The metadata file that describes a photo's or video's file, as a rule (`metadataNamesOf`: the others). */
     #[NoThrow]
     public static function metadataOf(string $file): string
     {
@@ -30,6 +34,25 @@ final readonly class TakeoutNames
         return preg_match('/^(.+)\((\d+)\)(\.[^.]+)?$/', $file, $parts) === 1
             ? $parts[1] . ($parts[3] ?? '') . self::METADATA . "($parts[2]).json"
             : $file . self::METADATA . '.json';
+    }
+
+    /**
+     * Every name the metadata of a file can have, the surest first. A number at the end of a name is
+     * the photo's own when there is metadata of just that name.
+     *
+     * @return non-empty-list<string>
+     */
+    #[NoThrow]
+    public static function metadataNamesOf(string $file): array
+    {
+        $names = [$file . self::METADATA . '.json', self::metadataOf($file)];
+        $withoutEnding = pathinfo($file, PATHINFO_FILENAME);
+        if ($withoutEnding !== '') {
+            $names[] = $withoutEnding . self::METADATA . '.json';
+            $names[] = self::metadataOf($withoutEnding);
+        }
+
+        return array_values(array_unique($names));
     }
 
     #[NoThrow]

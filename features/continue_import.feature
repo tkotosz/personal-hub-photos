@@ -58,6 +58,51 @@ Feature: Import a Takeout
       | beach  | beach.jpg | beach.jpg    |
       | beach2 | beach.jpg | beach(1).jpg |
 
+  Scenario Outline: A photo whose own name ends in a number, or has no ending
+    Given the Takeout "spring" holds
+      | part         | file                      | link  |
+      | <photo in>   | Photos of 2026/<photo>    |       |
+      | 2.zip        | Photos of 2026/<metadata> | beach |
+    When "spring" is imported
+    Then the photos are
+      | link  | file   | thumbnail of |
+      | beach | <name> | <photo>      |
+    And the import found 0 edited copies, 0 clips and no file left over
+
+    Examples:
+      | photo        | photo in | metadata                                | name         |
+      | beach(0).jpg | 1.zip    | beach(0).jpg.supplemental-metadata.json | beach(0).jpg |
+      | beach(0).jpg | 3.zip    | beach(0).jpg.supplemental-metadata.json | beach(0).jpg |
+      | beach.jpg    | 1.zip    | beach.supplemental-metadata.json        | beach        |
+      | beach(1).jpg | 3.zip    | beach.supplemental-metadata(1).json     | beach        |
+
+  Scenario: A number that is the photo's own is not taken for that of a second photo
+    Given the Takeout "spring" holds
+      | part  | file                                                   | link   |
+      | 1.zip | Photos of 2026/beach.jpg.supplemental-metadata.json    | beach  |
+      | 1.zip | Photos of 2026/beach.jpg.supplemental-metadata(1).json | beach2 |
+      | 1.zip | Photos of 2026/beach(1).jpg.supplemental-metadata.json | own    |
+      | 1.zip | Photos of 2026/beach.jpg                               |        |
+      | 1.zip | Photos of 2026/beach(1).jpg                            |        |
+    When "spring" is imported
+    Then the photos are
+      | link   | file         | thumbnail of |
+      | beach  | beach.jpg    | beach.jpg    |
+      | beach2 | beach.jpg    |              |
+      | own    | beach(1).jpg | beach(1).jpg |
+
+  Scenario: An edited copy of a photo whose own name has no ending
+    Given the Takeout "spring" holds
+      | part  | file                                            | link  |
+      | 1.zip | Photos of 2026/beach-edited.jpg                 |       |
+      | 1.zip | Photos of 2026/beach.jpg                        |       |
+      | 2.zip | Photos of 2026/beach.supplemental-metadata.json | beach |
+    When "spring" is imported
+    Then the photos are
+      | link  | file  | thumbnail of     |
+      | beach | beach | beach-edited.jpg |
+    And the import found 1 edited copy, 0 clips and no file left over
+
   Scenario: An edited copy is what is shown
     Given the Takeout "spring" holds
       | part  | file                                                | link  |
