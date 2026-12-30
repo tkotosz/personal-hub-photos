@@ -23,7 +23,6 @@ final readonly class FilesServer
     public static function start(string $folder): self
     {
         mkdir("$folder/files", 0o755, true);
-        mkdir("$folder/running");
         $process = new Process(
             [PHP_BINARY, '-S', '127.0.0.1:0', __DIR__ . '/files-server.php'],
             env: ['FILES_FOLDER' => $folder, 'PHP_CLI_SERVER_WORKERS' => '8'],
@@ -58,11 +57,6 @@ final readonly class FilesServer
         }
 
         return ['id' => $file['id'], 'content' => $file['content'], 'type' => $file['type']];
-    }
-
-    public function mostAtOnce(): int
-    {
-        return max(array_map(intval(...), file("$this->folder/most")) ?: [0]);
     }
 
     /** @return list<string> the requests that start so, "METHOD /path" */

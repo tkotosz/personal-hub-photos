@@ -7,6 +7,7 @@ namespace App\Tests\Adapters;
 use App\Domain\RefusedFile;
 use App\Domain\StoredFile;
 use App\Infrastructure\Originals\ServiceOriginalFiles;
+use App\Tests\Support\CountingClient;
 use App\Tests\Support\FilesServer;
 use App\Tests\Support\Folder;
 use PHPUnit\Framework\TestCase;
@@ -28,14 +29,16 @@ final class ServiceOriginalFilesTest extends TestCase
 
     private Folder $folder;
     private FilesServer $server;
+    private CountingClient $client;
     private ServiceOriginalFiles $files;
 
     protected function setUp(): void
     {
         $this->folder = new Folder();
         $this->server = FilesServer::start("{$this->folder->path}/server");
+        $this->client = new CountingClient(HttpClient::create(['timeout' => 10]));
         $this->files = new ServiceOriginalFiles(
-            HttpClient::create(['timeout' => 10]),
+            $this->client,
             $this->server->url,
             'photos.token',
             "{$this->folder->path}/work/originals",
@@ -66,7 +69,7 @@ final class ServiceOriginalFilesTest extends TestCase
                 hash('sha256', $stored['content']), $stored['id'], $stored['type'],
             ]);
         }
-        self::assertSame(4, $this->server->mostAtOnce());
+        self::assertSame(4, $this->client->mostAtOnce());
         self::assertSame(['PUT /directories/' . self::MONTH], $this->server->asked('PUT /directories'));
         self::assertSame([], glob("{$this->folder->path}/work/originals/*"));
         self::assertSame([], $this->files->finish(), 'each is told once');

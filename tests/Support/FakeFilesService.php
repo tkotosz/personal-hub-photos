@@ -8,12 +8,9 @@ use LogicException;
 
 use function Safe\file_get_contents;
 use function Safe\file_put_contents;
-use function Safe\getmypid;
-use function Safe\glob;
 use function Safe\json_decode;
 use function Safe\json_encode;
 use function Safe\rename;
-use function Safe\touch;
 use function Safe\unlink;
 
 /**
@@ -99,7 +96,8 @@ final readonly class FakeFilesService
 
     private function put(string $path): void
     {
-        $this->countWhoIsHere();
+        // so the files sent at once overlap (`CountingClient`)
+        usleep(100_000);
         $try = $this->tryOf($this->body);
         if ($this->body === 'too large') {
             self::send(413, ['error' => 'too_large', 'message' => 'The file is over the limit.']);
@@ -118,17 +116,6 @@ final readonly class FakeFilesService
             ]));
             self::send(201, $this->jsonOf($path));
         }
-    }
-
-    /** How many files are being stored at once, counted while each takes a moment. */
-    private function countWhoIsHere(): void
-    {
-        $here = "$this->folder/running/" . getmypid();
-        touch($here);
-        usleep(100_000);
-        $count = count(glob("$this->folder/running/*"));
-        file_put_contents("$this->folder/most", "$count\n", FILE_APPEND | LOCK_EX);
-        unlink($here);
     }
 
     /** Which time it is that a file with this content is sent. */
