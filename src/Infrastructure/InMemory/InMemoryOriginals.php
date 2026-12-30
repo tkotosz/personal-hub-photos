@@ -58,14 +58,18 @@ final class InMemoryOriginals implements Originals
 
     public function shownOf(string $photoId): ?OriginalRole
     {
-        $files = array_filter(
-            $this->photos[$photoId] ?? [],
-            static fn (array $file): bool => $file['role'] !== OriginalRole::Clip,
-        );
-        usort($files, static fn (array $a, array $b): int => [$b['import'], $b['role'] === OriginalRole::Edited]
-            <=> [$a['import'], $a['role'] === OriginalRole::Edited]);
+        return array_first($this->shownFirst($photoId))['role'] ?? null;
+    }
 
-        return $files[0]['role'] ?? null;
+    /** The file that `shownOf()` tells of, among those that are stored: what a large picture is made of. */
+    public function shownFileOf(string $photoId): ?Original
+    {
+        $stored = array_filter(
+            array_map($this->get(...), array_map(strval(...), array_keys($this->shownFirst($photoId)))),
+            static fn (?Original $original): bool => $original?->fileId !== null,
+        );
+
+        return array_first($stored);
     }
 
     /** @return array{new: int, all: int} the stored files an import held */
@@ -79,5 +83,19 @@ final class InMemoryOriginals implements Originals
         }
 
         return $counts;
+    }
+
+    /** @return array<string, array{role: OriginalRole, import: string}> by checksum, the one shown first */
+    private function shownFirst(string $photoId): array
+    {
+        $files = array_filter(
+            $this->photos[$photoId] ?? [],
+            static fn (array $file): bool => $file['role'] !== OriginalRole::Clip,
+        );
+        ksort($files, SORT_STRING);
+        uasort($files, static fn (array $a, array $b): int => [$b['import'], $b['role'] === OriginalRole::Edited]
+            <=> [$a['import'], $a['role'] === OriginalRole::Edited]);
+
+        return $files;
     }
 }

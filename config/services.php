@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Application\CountPhotos\ReadModel\CountedPhotos;
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
 use App\Domain\Imports;
+use App\Domain\LargePictureFiles;
+use App\Domain\LargePictures;
 use App\Domain\OriginalFiles;
 use App\Domain\Originals;
 use App\Domain\Photos;
@@ -14,9 +16,11 @@ use App\Domain\Thumbnails;
 use App\Infrastructure\Events\CorrelationIdExtension;
 use App\Infrastructure\Originals\ServiceOriginalFiles;
 use App\Infrastructure\Pictures\CommandPictures;
+use App\Infrastructure\Pictures\ServiceLargePictureFiles;
 use App\Infrastructure\Pictures\VolumeThumbnails;
 use App\Infrastructure\Postgres\Connection;
 use App\Infrastructure\Postgres\PostgresImports;
+use App\Infrastructure\Postgres\PostgresLargePictures;
 use App\Infrastructure\Postgres\PostgresOriginals;
 use App\Infrastructure\Postgres\PostgresPhotos;
 use App\Infrastructure\Takeout\FilesTakeouts;
@@ -38,6 +42,7 @@ use PersonalHub\Sdk\Logging\LogContext;
 use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpClient\HttpClient;
+use Symfony\Component\HttpClient\RetryableHttpClient;
 use Tkotosz\CloudEventsOutbox\Amqp\AmqpUrl;
 use Tkotosz\CloudEventsOutbox\EventRecorder;
 use Tkotosz\CloudEventsOutbox\Pdo\PdoOutbox;
@@ -79,6 +84,7 @@ return [
     CountedPhotos::class => PostgresPhotos::class,
     Imports::class => PostgresImports::class,
     Originals::class => PostgresOriginals::class,
+    LargePictures::class => PostgresLargePictures::class,
 
     // the Takeouts, in the service's own folder of the hub's files (photos/). A part has gigabytes:
     // the answer is not kept in memory (`buffer`), and the files service fetches all of it from
@@ -100,6 +106,15 @@ return [
         $required($c, 'FILES_URL'),
         $required($c, 'SERVICE_TOKEN'),
         dirname(__DIR__) . '/var/work/originals',
+    ),
+
+    // the large pictures there, and the originals they are made of: a video can have gigabytes (`buffer`,
+    // `timeout`: as for the Takeouts)
+    LargePictureFiles::class => static fn (Container $c): LargePictureFiles => new ServiceLargePictureFiles(
+        new RetryableHttpClient(HttpClient::create(['buffer' => false, 'timeout' => 1800])),
+        $required($c, 'FILES_URL'),
+        $required($c, 'SERVICE_TOKEN'),
+        dirname(__DIR__) . '/var/work/large',
     ),
 
     // the photo and video files read by vips and ffmpeg; the thumbnails in a folder (a volume on the hub)

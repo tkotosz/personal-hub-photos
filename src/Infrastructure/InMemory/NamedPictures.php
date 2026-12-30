@@ -27,4 +27,9 @@ final class NamedPictures implements Pictures
                 "thumbnail of $path",
             );
     }
+
+    public function large(string $path): ?string
+    {
+        return str_contains($path, 'damaged') ? null : "large picture of $path";
+    }
 }

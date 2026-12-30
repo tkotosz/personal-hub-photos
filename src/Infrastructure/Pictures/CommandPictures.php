@@ -25,6 +25,10 @@ use function Safe\unlink;
  */
 final readonly class CommandPictures implements Pictures
 {
+    /** how good a WebP file is, of 100: a thumbnail has about 10 KB, a large picture some hundred */
+    private const int THUMBNAIL_QUALITY = 70;
+    private const int LARGE_QUALITY = 80;
+
     /** seconds a tool may take for one file */
     private const float TIMEOUT = 120.0;
 
@@ -41,6 +45,15 @@ final readonly class CommandPictures implements Pictures
         return $read ?? new ReadPicture(new Picture($kind), null);
     }
 
+    public function large(string $path): ?string
+    {
+        return PhotoKind::ofFile($path) === PhotoKind::Video
+            ? $this->moment($path, self::LARGE_SIDE, self::LARGE_QUALITY)
+                ?? $this->shrunk($path, self::LARGE_SIDE, self::LARGE_QUALITY)
+            : $this->shrunk($path, self::LARGE_SIDE, self::LARGE_QUALITY)
+                ?? $this->moment($path, self::LARGE_SIDE, self::LARGE_QUALITY);
+    }
+
     private function photo(string $path): ?ReadPicture
     {
         $header = $this->run(['vipsheader', '-a', $path]);
@@ -52,9 +65,6 @@ final readonly class CommandPictures implements Pictures
         $width = $isRaw ? null : self::size($header, 'width');
         $height = $isRaw ? null : self::size($header, 'height');
         $isOnItsSide = in_array(self::field($header, 'orientation'), self::ON_ITS_SIDE, true);
-        $side = self::THUMBNAIL_SIDE;
-        $thumbnail = "$path.thumbnail.webp";
-        $this->run(['vipsthumbnail', $path, '--size', "{$side}x$side>", '-o', "{$thumbnail}[Q=70,keep=none]"]);
 
         return new ReadPicture(
             new Picture(
@@ -64,7 +74,7 @@ final readonly class CommandPictures implements Pictures
                 null,
                 self::camera(self::exif($header, 'Make'), self::exif($header, 'Model')),
             ),
-            self::take($thumbnail),
+            $this->shrunk($path, self::THUMBNAIL_SIDE, self::THUMBNAIL_QUALITY),
         );
     }
 
@@ -103,22 +113,41 @@ final readonly class CommandPictures implements Pictures
                     self::tag($tags, 'com.apple.quicktime.model'),
                 ),
             ),
-            // the first moment is often black or blurred; a video shorter than a second has only that
-            $this->frame($path, '1') ?? $this->frame($path, '0'),
+            $this->moment($path, self::THUMBNAIL_SIDE, self::THUMBNAIL_QUALITY),
         );
     }
 
-    private function frame(string $path, string $second): ?string
+    /**
+     * A photo made smaller, its longer side at most this long. A file without its color profile has to be
+     * in sRGB: phones take photos in a wider space, which would look pale.
+     */
+    private function shrunk(string $path, int $side, int $quality): ?string
     {
-        $side = self::THUMBNAIL_SIDE;
-        $thumbnail = "$path.thumbnail.webp";
+        $picture = "$path.small.webp";
+        $this->run([
+            'vipsthumbnail', $path, '--size', "{$side}x$side>", '--output-profile', 'srgb',
+            '-o', "{$picture}[Q=$quality,keep=none]",
+        ]);
+
+        return self::take($picture);
+    }
+
+    /** A video's picture. Its first moment is often black or blurred; one shorter than a second has only that. */
+    private function moment(string $path, int $side, int $quality): ?string
+    {
+        return $this->frame($path, '1', $side, $quality) ?? $this->frame($path, '0', $side, $quality);
+    }
+
+    private function frame(string $path, string $second, int $side, int $quality): ?string
+    {
+        $picture = "$path.small.webp";
         $this->run([
             'ffmpeg', '-v', 'error', '-nostdin', '-y', '-ss', $second, '-i', $path, '-map', '0:v:0', '-frames:v', '1',
             '-vf', "scale='min($side,iw)':'min($side,ih)':force_original_aspect_ratio=decrease",
-            '-c:v', 'libwebp', '-quality', '70', '-map_metadata', '-1', '-f', 'webp', $thumbnail,
+            '-c:v', 'libwebp', '-quality', (string) $quality, '-map_metadata', '-1', '-f', 'webp', $picture,
         ]);
 
-        return self::take($thumbnail);
+        return self::take($picture);
     }
 
     /**
@@ -143,7 +172,7 @@ final readonly class CommandPictures implements Pictures
     }
 
     /**
-     * The thumbnail a tool wrote, and its file deleted; null when it wrote none. A file is no proof:
+     * The picture a tool wrote, and its file deleted; null when it wrote none. A file is no proof:
      * asked for a moment after a video's end, some versions of ffmpeg write a WebP file with no picture.
      */
     private static function take(string $file): ?string

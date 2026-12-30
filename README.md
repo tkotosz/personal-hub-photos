@@ -3,13 +3,14 @@
 A [personal-hub](https://github.com/tkotosz/personal-hub) service: the owner's photos and videos in
 Google Photos. For each one it knows when and where it was taken, who is on it, its size and camera,
 the link that opens it in Google Photos, and a small thumbnail, and it keeps its file as it came in the
-hub's files.
+hub's files. It makes a large picture of those it is asked for.
 
 It is built with the [Turnout](https://turnout.readthedocs.io/) framework and meets the platform's
 service contract (personal-hub `docs/architecture.md`, section 7).
 
 - **Admin GraphQL** at `/graphql/admin`: a Federation v2 subgraph (`schema/admin.graphql`): photos by
-  time, place, person, text and kind; how many each month has; the imports; starting an import.
+  time, place, person, text and kind; how many each month has; the imports; starting an import; asking for
+  large pictures.
 - **Tools** at `/mcp-tools/admin.graphql`: `photos_find`, `photos_get`, `photos_imports`,
   `photos_import`.
 - **Events** as CloudEvents: `photos.import.finished` and `photos.notification.requested` at the end
@@ -65,6 +66,20 @@ is not made again.
 each part they are also packed into one ZIP file in the hub's files (`photos/thumbnails/…`). On a
 new disk `vendor/bin/turnout thumbnails:restore` brings them back.
 
+## Large pictures
+
+The mutation `makeLargePictures` asks for the large pictures of up to 50 photos; `Photo.large` is the file once
+it is made, a few seconds a photo. It is a WebP file of at most 1600 pixels in `photos/large/<photo's id>.webp` of
+the hub's files, made of what Google Photos shows (the edited copy, or else the photo's own file), of a video a
+moment of it. Nothing of the file's own data is in it: not where it was taken, not the camera.
+
+- The importer makes them, between two parts of an import.
+- A photo whose file no import brought yet stays wanted, and gets its picture after the import that does.
+- A photo that shows another file after an import (it was edited, or the edit was taken back) gets a new picture,
+  in place of the old one, with the same id.
+- A photo no picture can be made of is logged with the reason, and tried again only when it is asked for again.
+- One that was broken off, or whose files were out of reach, is tried again ten minutes later.
+
 ## Working on it
 
 ```sh
@@ -97,13 +112,13 @@ made by the tests.
 | (the image's own) | The HTTP server |
 | `vendor/bin/turnout db:migrate` | Once before each new version starts |
 | `vendor/bin/turnout worker:run` | Always running: sends the events |
-| `vendor/bin/turnout imports:run` | Always running, once: reads the Takeouts asked for |
+| `vendor/bin/turnout imports:run` | Always running, once: reads the Takeouts and makes the large pictures asked for |
 | `vendor/bin/turnout thumbnails:restore` | By hand, after the thumbnails' volume was lost |
 
 | It writes to | What is there |
 |---|---|
 | `/app/var/thumbnails` | The thumbnails: the importer writes them, the HTTP server reads them. A volume. |
-| `/app/var/work` | The part being read, up to the size of the largest part (the size the export was asked for in), and the files on their way. On a disk, not in memory. |
+| `/app/var/work` | The part being read, up to the size of the largest part (the size the export was asked for in), the files on their way, and the original a large picture is made of. On a disk, not in memory. |
 | `/app/var/traces` | The failed runs (below). A volume. |
 | `/tmp` | Small temporary files |
 
