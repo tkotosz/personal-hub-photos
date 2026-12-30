@@ -8,18 +8,16 @@ use LogicException;
 
 use function Safe\file_get_contents;
 use function Safe\file_put_contents;
-use function Safe\getmypid;
-use function Safe\glob;
 use function Safe\json_decode;
 use function Safe\json_encode;
 use function Safe\rename;
-use function Safe\touch;
 use function Safe\unlink;
 
 /**
  * A small stand-in for the hub's files service, a request at a time (`FilesServer` runs it): what
- * ServiceOriginalFiles asks of it, with the files in the folder FILES_FOLDER. The content of a file says
- * what goes wrong with it: "fails twice", "fails always", "breaks once", "damaged once", "too large".
+ * ServiceOriginalFiles and ServiceLargePictureFiles ask of it, with the files in the folder FILES_FOLDER. The
+ * content of a file says what goes wrong with it: "fails twice", "fails always", "breaks once", "damaged
+ * once", "too large", and when it is read "ends early".
  */
 final readonly class FakeFilesService
 {
@@ -44,6 +42,7 @@ final readonly class FakeFilesService
             self::server('HTTP_AUTHORIZATION') !== 'Bearer photos.token' => self::send(401),
             str_starts_with($path, '/directories/') => self::send(201, ['path' => substr($path, 13)]),
             $path === '/move' => $this->move(),
+            str_starts_with($path, '/ids/id-of-') => $this->get(substr($path, 11)),
             $this->method === 'HEAD' => $this->head(substr($path, 7)),
             $this->method === 'DELETE' => $this->delete(substr($path, 7)),
             default => $this->put(substr($path, 7)),
@@ -75,6 +74,20 @@ final readonly class FakeFilesService
         self::send(200, [], ["ETag: \"{$file['sha256']}\"", "X-File-Id: {$file['id']}"]);
     }
 
+    private function get(string $path): void
+    {
+        if (!is_file($this->fileOf($path))) {
+            self::send(404, ['error' => 'not_found', 'message' => 'There is no such file.']);
+
+            return;
+        }
+        $content = $this->contentOf($path);
+        if ($content === 'ends early') {
+            header('Content-Length: 1000');
+        }
+        echo $content;
+    }
+
     private function delete(string $path): void
     {
         unlink($this->fileOf($path));
@@ -83,7 +96,8 @@ final readonly class FakeFilesService
 
     private function put(string $path): void
     {
-        $this->countWhoIsHere();
+        // so the files sent at once overlap (`CountingClient`)
+        usleep(100_000);
         $try = $this->tryOf($this->body);
         if ($this->body === 'too large') {
             self::send(413, ['error' => 'too_large', 'message' => 'The file is over the limit.']);
@@ -104,17 +118,6 @@ final readonly class FakeFilesService
         }
     }
 
-    /** How many files are being stored at once, counted while each takes a moment. */
-    private function countWhoIsHere(): void
-    {
-        $here = "$this->folder/running/" . getmypid();
-        touch($here);
-        usleep(100_000);
-        $count = count(glob("$this->folder/running/*"));
-        file_put_contents("$this->folder/most", "$count\n", FILE_APPEND | LOCK_EX);
-        unlink($here);
-    }
-
     /** Which time it is that a file with this content is sent. */
     private function tryOf(string $content): int
     {
@@ -128,13 +131,19 @@ final readonly class FakeFilesService
     private function jsonOf(string $path): array
     {
         $file = json_decode(file_get_contents($this->fileOf($path)), true);
-        $content = self::text(is_array($file) ? $file['content'] ?? null : null);
 
         return [
             'id' => self::text(is_array($file) ? $file['id'] ?? null : null),
             'path' => $path,
-            'sha256' => hash('sha256', $content),
+            'sha256' => hash('sha256', $this->contentOf($path)),
         ];
+    }
+
+    private function contentOf(string $path): string
+    {
+        $file = json_decode(file_get_contents($this->fileOf($path)), true);
+
+        return self::text(is_array($file) ? $file['content'] ?? null : null);
     }
 
     private function fileOf(string $path): string

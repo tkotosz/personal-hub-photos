@@ -1,4 +1,4 @@
-extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@shareable"])
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.3", import: ["@key", "@shareable"])
 
 "Point in time, UTC, ISO 8601 with milliseconds."
 scalar DateTime
@@ -36,6 +36,16 @@ type Photo {
   camera: String
   "A small picture of it: WebP in Base64, its longer side at most 400 pixels. Null when none could be made."
   thumbnail: String
+  """
+  A large picture of it: WebP, its longer side at most 1600 pixels, without where it was taken; of a video, a
+  moment of it. Null until `makeLargePictures` asked for it and it is made, and when none could be made.
+  """
+  large: File
+}
+
+"A file in the hub's files, which knows the rest of it."
+type File @key(fields: "id", resolvable: false) {
+  id: ID!
 }
 
 type PhotoConnection {
@@ -103,6 +113,12 @@ type PhotoImportPayload {
   userErrors: [UserError!]!
 }
 
+type LargePicturesPayload {
+  "The photos asked for. Empty when there is a user error: then nothing was asked for."
+  photos: [Photo!]!
+  userErrors: [UserError!]!
+}
+
 "Photos taken at most so far from a point."
 input PhotosNearInput {
   latitude: Float!
@@ -132,6 +148,11 @@ input ImportPhotosInput {
   deletesTakeout: Boolean! = false
 }
 
+input MakeLargePicturesInput {
+  "At most 50."
+  photoIds: [ID!]!
+}
+
 type Query {
   "The latest taken first."
   photos(first: Int = 20, after: String, filter: PhotoFilterInput): PhotoConnection!
@@ -145,4 +166,10 @@ type Query {
 type Mutation {
   "Starts the import of a Google Takeout. One of the same directory that runs is given back; one with failed parts goes on with those."
   importPhotos(input: ImportPhotosInput!): PhotoImportPayload!
+  """
+  Asks for the large pictures of photos (`Photo.large`). They are made in the background, a few seconds each. A
+  photo whose file is not in the hub's files yet gets its picture once an import brought it. One that has a
+  picture keeps it; one no picture could be made of is tried again.
+  """
+  makeLargePictures(input: MakeLargePicturesInput!): LargePicturesPayload!
 }

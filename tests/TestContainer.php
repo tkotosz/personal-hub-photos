@@ -7,6 +7,8 @@ namespace App\Tests;
 use App\Application\CountPhotos\ReadModel\CountedPhotos;
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
 use App\Domain\Imports;
+use App\Domain\LargePictureFiles;
+use App\Domain\LargePictures;
 use App\Domain\OriginalFiles;
 use App\Domain\Originals;
 use App\Domain\Photos;
@@ -14,13 +16,17 @@ use App\Domain\Pictures;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
 use App\Infrastructure\InMemory\InMemoryImports;
+use App\Infrastructure\InMemory\InMemoryLargePictureFiles;
+use App\Infrastructure\InMemory\InMemoryLargePictures;
 use App\Infrastructure\InMemory\InMemoryOriginalFiles;
 use App\Infrastructure\InMemory\InMemoryOriginals;
 use App\Infrastructure\InMemory\InMemoryPhotos;
 use App\Infrastructure\InMemory\InMemoryTakeouts;
 use App\Infrastructure\InMemory\InMemoryThumbnails;
 use App\Infrastructure\InMemory\NamedPictures;
+use App\Tests\Support\MovedClock;
 use PDO;
+use Psr\Clock\ClockInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Tkotosz\Container\Container;
@@ -53,9 +59,12 @@ final class TestContainer
         $originals = new InMemoryOriginals();
         $originalFiles = new InMemoryOriginalFiles();
         $imports = new InMemoryImports($photos, $originals);
+        $largePictures = new InMemoryLargePictures($originals, $imports);
+        $largePictureFiles = new InMemoryLargePictureFiles();
         $takeouts = new InMemoryTakeouts();
         $pictures = new NamedPictures();
         $thumbnails = new InMemoryThumbnails();
+        $clock = new MovedClock();
 
         return Kernel::boot(dirname(__DIR__), [
             InMemoryPhotos::class => $photos,
@@ -68,12 +77,18 @@ final class TestContainer
             Originals::class => $originals,
             InMemoryOriginalFiles::class => $originalFiles,
             OriginalFiles::class => $originalFiles,
+            InMemoryLargePictures::class => $largePictures,
+            LargePictures::class => $largePictures,
+            InMemoryLargePictureFiles::class => $largePictureFiles,
+            LargePictureFiles::class => $largePictureFiles,
             InMemoryTakeouts::class => $takeouts,
             Takeouts::class => $takeouts,
             InMemoryThumbnails::class => $thumbnails,
             Thumbnails::class => $thumbnails,
             NamedPictures::class => $pictures,
             Pictures::class => $pictures,
+            MovedClock::class => $clock,
+            ClockInterface::class => $clock,
             PDO::class => self::database(),
             // what the service logs, kept out of the tests' output
             LoggerInterface::class => new NullLogger(),

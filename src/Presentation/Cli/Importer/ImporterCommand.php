@@ -13,13 +13,13 @@ use Turnout\Pipeline\Answer;
 use Turnout\Pipeline\Pipeline;
 
 /**
- * `imports:run`: what the `-importer` container runs: the imports asked for, part after part, until
- * stopped (Ctrl+C, or SIGTERM). It is beside the worker, not in it: a part takes minutes, in which
- * no event would be sent.
+ * `imports:run`: what the `-importer` container runs: the imports asked for, part after part, and the large
+ * pictures asked for, between two parts; until stopped (Ctrl+C, or SIGTERM). It is beside the worker, not in
+ * it: a part takes minutes, in which no event would be sent.
  *
  * @implements AnswersQuestions<ImporterInput>
  */
-#[Command('imports:run', 'Reads the Takeouts asked for, part after part, until stopped')]
+#[Command('imports:run', 'Reads the Takeouts and makes the large pictures asked for, until stopped')]
 final readonly class ImporterCommand implements AnswersQuestions
 {
     /** @return Pipeline<ImporterInput, Outcome, never> */

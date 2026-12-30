@@ -13,7 +13,7 @@ final readonly class ImporterInput
     public function __construct(
         #[Option('One step, then stop (for tests and by hand)')]
         public bool $once = false,
-        #[Option('Seconds between looks for an import when none waits')]
+        #[Option('Seconds between looks for work when none waits')]
         public int $pause = 10,
     ) {
     }

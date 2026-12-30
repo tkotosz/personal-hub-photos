@@ -134,6 +134,9 @@ missing: harmless here):
   twice in Google Drive.
 - What is under way at `OriginalFiles` ends in no order. `KeepOriginals` waits for all of it before a part is
   marked as read: a Takeout may be deleted only when all its files are in the hub's files.
+- The importer also makes the large pictures (`MakeLargePicture`): one a round, before the next part. What waits
+  is told by `LargePictures::next()` alone, in one query: a photo that is wanted, whose shown original is stored
+  and is not the one its picture was made of. Nothing has to say that a photo changed.
 - PHP's ZIP reader only warns of a wrong checksum. `FilesTakeouts` checks it: a Takeout with a damaged
   file must not be deleted as if all of it had been read.
 

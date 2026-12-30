@@ -4,11 +4,18 @@ declare(strict_types=1);
 
 namespace App\Tests\EndToEnd;
 
+use App\Application\ListPhotos\ReadModel\PhotoFilter;
+use App\Application\StartImport\Data\TakeoutToImport;
+use App\Application\StartImport\StartImport;
+use App\Infrastructure\InMemory\InMemoryPhotos;
 use App\Infrastructure\InMemory\InMemoryTakeouts;
 use App\Tests\Application\Importer;
 use App\Tests\Support\GoogleJson;
 use App\Tests\TestContainer;
 use PHPUnit\Framework\TestCase;
+use Turnout\Console\Console;
+use Turnout\Pipelines;
+use Turnout\Testing\CommandLines;
 use Turnout\Testing\Requests;
 use Turnout\Testing\Responses;
 
@@ -62,5 +69,32 @@ final class ApplicationTest extends TestCase
             ]]],
             'photoImports' => [['newPhotos' => 1]],
         ]], Responses::json($list));
+    }
+
+    public function testALargePictureAskedForIsMadeByTheImporter(): void
+    {
+        $kernel = TestContainer::kernel();
+        $container = $kernel->container();
+        $takeouts = $container->get(InMemoryTakeouts::class);
+        $takeouts->put('photos/imports/a', '1.zip', 'F', 'beach.jpg');
+        $json = GoogleJson::of('a', 'beach.jpg');
+        $takeouts->put('photos/imports/a', '1.zip', 'F', 'beach.jpg.supplemental-metadata.json', $json);
+        $container->get(Pipelines::class)->run(StartImport::class, new TakeoutToImport('photos/imports/a'));
+        $container->get(Importer::class)->run();
+        $photo = $container->get(InMemoryPhotos::class)->page(new PhotoFilter(), 1, null)->photos[0];
+
+        $kernel->handle(Requests::json('/graphql/admin', [
+            'query' => 'mutation($ids: [ID!]!) { makeLargePictures(input: {photoIds: $ids}) { userErrors { code } } }',
+            'variables' => ['ids' => [$photo->id]],
+        ]));
+        CommandLines::run(Console::standalone($kernel, 'photos', 'test'), ['imports:run', '--once']);
+        $answer = $kernel->handle(Requests::json('/graphql/admin', [
+            'query' => '{ photos { nodes { large { id } } } }',
+        ]));
+
+        self::assertSame(
+            ['data' => ['photos' => ['nodes' => [['large' => ['id' => "large-$photo->id"]]]]]],
+            Responses::json($answer),
+        );
     }
 }

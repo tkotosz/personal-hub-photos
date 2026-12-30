@@ -14,6 +14,9 @@ use App\Application\ListPhotos\Data\PhotosQuery;
 use App\Application\ListPhotos\ListPhotos;
 use App\Application\ListPhotos\ReadModel\PhotoFilter;
 use App\Application\ListPhotos\ReadModel\PhotoPage;
+use App\Application\RequestLargePictures\Data\PhotosToEnlarge;
+use App\Application\RequestLargePictures\Data\RequestedPhotos;
+use App\Application\RequestLargePictures\RequestLargePictures;
 use App\Application\ShowPhoto\Data\PhotoQuery;
 use App\Application\ShowPhoto\ShowPhoto;
 use App\Application\StartImport\Data\TakeoutToImport;
@@ -28,6 +31,7 @@ use App\Domain\PhotoLink;
 use App\Domain\Picture;
 use App\Domain\Position;
 use App\Domain\Thumbnails;
+use App\Domain\TooManyPhotos;
 use App\Infrastructure\InMemory\InMemoryThumbnails;
 use App\Presentation\Http\GraphQL\AdminGraphQLEndpoint;
 use App\Tests\TestContainer;
@@ -39,6 +43,7 @@ use RuntimeException;
 use Safe\DateTimeImmutable;
 use Tkotosz\Container\Container;
 use Turnout\Pipeline\BrokenPipe;
+use Turnout\Pipeline\DomainError;
 use Turnout\Pipeline\NotAccepted;
 use Turnout\Pipelines;
 use Turnout\Testing\Requests;
@@ -63,7 +68,7 @@ final class AdminGraphQLEndpointTest extends TestCase
 
         $answer = self::send(self::query(
             'query($id: ID!) { photo(id: $id) { id link fileName kind takenAt position { latitude longitude } '
-            . 'description people width height durationSeconds camera thumbnail } }',
+            . 'description people width height durationSeconds camera thumbnail large { id } } }',
             ['id' => self::ID],
         ), [ShowPhoto::class => $show], $thumbnails);
 
@@ -82,6 +87,7 @@ final class AdminGraphQLEndpointTest extends TestCase
             'durationSeconds' => 12.5,
             'camera' => 'Example One',
             'thumbnail' => base64_encode('webp'),
+            'large' => null,
         ]]], Responses::json($answer));
     }
 
@@ -191,6 +197,43 @@ final class AdminGraphQLEndpointTest extends TestCase
             'import' => null,
             'userErrors' => [['path' => ['input', 'directory'], 'code' => 'NO_SUCH_DIRECTORY']],
         ]]], Responses::json($answer));
+    }
+
+    public function testLargePicturesAreAskedFor(): void
+    {
+        $request = StandIn::giving(new RequestedPhotos([self::photo(null)]));
+
+        $answer = self::send(self::query(
+            'mutation($ids: [ID!]!) { makeLargePictures(input: {photoIds: $ids}) '
+            . '{ photos { id large { id } } userErrors { code } } }',
+            ['ids' => [self::ID]],
+        ), [RequestLargePictures::class => $request]);
+
+        self::assertEquals(new PhotosToEnlarge([self::ID]), $request->received());
+        self::assertSame(['data' => ['makeLargePictures' => [
+            'photos' => [['id' => self::ID, 'large' => null]],
+            'userErrors' => [],
+        ]]], Responses::json($answer));
+    }
+
+    #[DataProvider('refusedLargePictures')]
+    public function testLargePicturesThatCannotBeAskedForAreAUserError(DomainError $error, string $code): void
+    {
+        $answer = self::send(self::query(
+            'mutation { makeLargePictures(input: {photoIds: ["x"]}) { photos { id } userErrors { path code } } }',
+        ), [RequestLargePictures::class => StandIn::giving($error)]);
+
+        self::assertSame(['data' => ['makeLargePictures' => [
+            'photos' => [],
+            'userErrors' => [['path' => ['input', 'photoIds'], 'code' => $code]],
+        ]]], Responses::json($answer));
+    }
+
+    /** @return iterable<array{DomainError, string}> */
+    public static function refusedLargePictures(): iterable
+    {
+        yield [new TooManyPhotos(51, 50), 'TOO_MANY_PHOTOS'];
+        yield [new NoSuchPhoto('x'), 'NO_SUCH_PHOTO'];
     }
 
     public function testTheImportsAreAnswered(): void

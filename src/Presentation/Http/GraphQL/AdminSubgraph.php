@@ -10,14 +10,19 @@ use App\Application\ListImports\Data\ImportsQuery;
 use App\Application\ListImports\ListImports;
 use App\Application\ListPhotos\Data\PhotosQuery;
 use App\Application\ListPhotos\ListPhotos;
+use App\Application\RequestLargePictures\Data\PhotosToEnlarge;
+use App\Application\RequestLargePictures\Data\RequestedPhotos;
+use App\Application\RequestLargePictures\RequestLargePictures;
 use App\Application\ShowPhoto\Data\PhotoQuery;
 use App\Application\ShowPhoto\ShowPhoto;
 use App\Application\StartImport\Data\TakeoutToImport;
 use App\Application\StartImport\StartImport;
 use App\Domain\Import;
+use App\Domain\LargePictures;
 use App\Domain\NoSuchDirectory;
 use App\Domain\NoSuchPhoto;
 use App\Domain\Thumbnails;
+use App\Domain\TooManyPhotos;
 use PersonalHub\Sdk\GraphQL\Connection;
 use RuntimeException;
 use Tkotosz\GraphQLFederation\Subgraph;
@@ -35,8 +40,11 @@ final class AdminSubgraph
 {
     private ?Subgraph $subgraph = null;
 
-    public function __construct(private readonly Pipelines $pipelines, private readonly Thumbnails $thumbnails)
-    {
+    public function __construct(
+        private readonly Pipelines $pipelines,
+        private readonly Thumbnails $thumbnails,
+        private readonly LargePictures $largePictures,
+    ) {
     }
 
     public function subgraph(): Subgraph
@@ -49,7 +57,9 @@ final class AdminSubgraph
                 'Query.photoMonths' => fn (mixed $root, array $args): array => $this->months($args),
                 'Query.photoImports' => fn (mixed $root, array $args): array => $this->imports($args),
                 'Photo.thumbnail' => fn (mixed $photo): ?string => $this->thumbnail($photo),
+                'Photo.large' => fn (mixed $photo): ?array => $this->large($photo),
                 'Mutation.importPhotos' => fn (mixed $root, array $args): array => $this->import($args),
+                'Mutation.makeLargePictures' => fn (mixed $root, array $args): array => $this->enlarge($args),
             ],
         );
     }
@@ -103,6 +113,15 @@ final class AdminSubgraph
         $webp = is_string($id) ? $this->thumbnails->get($id) : null;
 
         return $webp === null ? null : base64_encode($webp);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function large(mixed $photo): ?array
+    {
+        $id = is_array($photo) ? ($photo['id'] ?? null) : null;
+        $file = is_string($id) ? $this->largePictures->fileOf($id) : null;
+
+        return $file === null ? null : ['id' => $file];
     }
 
     /**
@@ -159,6 +178,42 @@ final class AdminSubgraph
                 'The import could not be started',
                 0,
                 $import->exception,
+            ),
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function enlarge(array $args): array
+    {
+        $input = is_array($args['input'] ?? null) ? $args['input'] : [];
+        $ids = is_array($input['photoIds'] ?? null) ? $input['photoIds'] : [];
+        $requested = $this->pipelines->run(
+            RequestLargePictures::class,
+            new PhotosToEnlarge(array_values(array_filter($ids, is_string(...)))),
+        );
+        $refused = static fn (string $code, string $message): array => ['photos' => [], 'userErrors' => [[
+            'path' => ['input', 'photoIds'],
+            'code' => $code,
+            'message' => $message,
+        ]]];
+
+        return match (true) {
+            $requested instanceof RequestedPhotos => [
+                'photos' => array_map(PhotoAnswer::of(...), $requested->photos),
+                'userErrors' => [],
+            ],
+            $requested instanceof TooManyPhotos => $refused(
+                'TOO_MANY_PHOTOS',
+                "These are $requested->photos photos; at most $requested->most can be asked for at once.",
+            ),
+            $requested instanceof NoSuchPhoto => $refused('NO_SUCH_PHOTO', "There is no photo $requested->id."),
+            $requested instanceof BrokenPipe => throw new RuntimeException(
+                'The large pictures could not be asked for',
+                0,
+                $requested->exception,
             ),
         };
     }

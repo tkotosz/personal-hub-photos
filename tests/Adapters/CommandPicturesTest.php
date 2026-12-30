@@ -83,6 +83,56 @@ final class CommandPicturesTest extends TestCase
         self::assertSame(PhotoKind::Video, new CommandPictures()->read($path)->picture->kind);
     }
 
+    public function testALargePictureIsUprightAndSaysNothingOfThePhoto(): void
+    {
+        $path = $this->pattern('beach.jpg', '2400x1200', '-frames:v', '1');
+        $jpeg = file_get_contents($path);
+        file_put_contents($path, substr($jpeg, 0, 2) . self::exif('Example', 'Example One', 6) . substr($jpeg, 2));
+
+        $large = new CommandPictures()->large($path);
+
+        self::assertSame([800, 1600], self::sizeOf($large));
+        self::assertStringNotContainsString('Example', (string) $large);
+        self::assertSame(['beach.jpg'], $this->folder->files());
+    }
+
+    public function testTheColorsOfAPhotoWithAWideColorProfileStay(): void
+    {
+        $folder = $this->folder->path;
+        $color = '200 60 40';
+        self::tool('vips', 'black', "$folder/black.v", '2000', '1000', '--bands', '3');
+        self::tool('vips', 'linear', "$folder/black.v", "$folder/color.v", '0 0 0', $color, '--uchar');
+        self::tool('vips', 'copy', "$folder/color.v", "$folder/srgb.v", '--interpretation', 'srgb');
+        self::tool('vips', 'icc_transform', "$folder/srgb.v", "$folder/wide.png", 'p3', '--input-profile', 'srgb');
+        file_put_contents("$folder/large.webp", (string) new CommandPictures()->large("$folder/wide.png"));
+
+        $written = self::pixelOf("$folder/wide.png");
+        $shown = self::pixelOf("$folder/large.webp");
+
+        self::assertGreaterThan(10, abs($written[0] - 200), 'the wide profile writes this color with other numbers');
+        foreach ([200, 60, 40] as $band => $value) {
+            self::assertEqualsWithDelta($value, $shown[$band], 8);
+        }
+    }
+
+    public function testALargePictureOfAVideoIsAMomentOfIt(): void
+    {
+        $large = new CommandPictures()->large($this->pattern('show.mp4', '1920x1080', '-t', '2'));
+
+        self::assertSame([1600, 900], self::sizeOf($large));
+    }
+
+    public function testASmallPhotoIsNotMadeLargerAndADamagedOneHasNoLargePicture(): void
+    {
+        $damaged = "{$this->folder->path}/damaged.jpg";
+        file_put_contents($damaged, 'no picture');
+
+        self::assertSame([640, 480], self::sizeOf(
+            new CommandPictures()->large($this->pattern('icon.png', '640x480', '-frames:v', '1')),
+        ));
+        self::assertNull(new CommandPictures()->large($damaged));
+    }
+
     public function testADamagedFileSaysNothing(): void
     {
         $path = "{$this->folder->path}/damaged.jpg";
@@ -103,9 +153,17 @@ final class CommandPicturesTest extends TestCase
         return $path;
     }
 
-    private static function tool(string ...$command): void
+    private static function tool(string ...$command): string
     {
-        new Process(array_values($command))->mustRun();
+        return new Process(array_values($command))->mustRun()->getOutput();
+    }
+
+    /** @return array{float, float, float} the color in the middle of a picture, as its file has it */
+    private static function pixelOf(string $path): array
+    {
+        $values = array_map(floatval(...), explode(' ', trim(self::tool('vips', 'getpoint', $path, '500', '300'))));
+
+        return [$values[0], $values[1] ?? -1.0, $values[2] ?? -1.0];
     }
 
     /** @return array{int, int} */
