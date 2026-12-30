@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\Takeout;
 
 use App\Domain\NoSuchDirectory;
+use App\Domain\TakeoutFile;
 use App\Domain\TakeoutNames;
 use App\Domain\TakeoutPart;
 use App\Domain\TakeoutReader;
@@ -22,6 +23,7 @@ use function Safe\fopen;
 use function Safe\fread;
 use function Safe\fwrite;
 use function Safe\glob;
+use function Safe\hash_file;
 use function Safe\mkdir;
 use function Safe\stream_copy_to_stream;
 use function Safe\unlink;
@@ -84,7 +86,7 @@ final readonly class FilesTakeouts implements Takeouts
             }
             $file = $this->fetch($inFolder, $part);
             if (!$part->isZip()) {
-                $reader->media('', $part->name(), $file);
+                $reader->media(new TakeoutFile('', $part->name(), $file, hash_file('sha256', $file), $part->bytes));
 
                 return null;
             }
@@ -168,10 +170,11 @@ final readonly class FilesTakeouts implements Takeouts
                     continue;
                 }
                 $taken = "$this->work/file" . self::ending($name);
-                if (!$this->take($zip, $index, $taken)) {
+                $sha256 = $this->take($zip, $index, $taken);
+                if ($sha256 === null) {
                     return self::damaged("$folder/$name");
                 }
-                $reader->media($folder, $name, $taken);
+                $reader->media(new TakeoutFile($folder, $name, $taken, $sha256, filesize($taken)));
                 $this->clear('file*');
             }
 
@@ -182,32 +185,34 @@ final readonly class FilesTakeouts implements Takeouts
     }
 
     /**
-     * One file of the ZIP file written to the disk: whether it is whole. PHP only warns of a wrong
-     * checksum, so it is counted here.
+     * One file of the ZIP file written to the disk: its SHA-256, or null when it is not whole. PHP only
+     * warns of a wrong checksum, so it is counted here.
      */
-    private function take(ZipArchive $zip, int $index, string $file): bool
+    private function take(ZipArchive $zip, int $index, string $file): ?string
     {
         $stat = $zip->statIndex($index);
         $from = $zip->getStreamIndex($index);
         if ($stat === false || $from === false) {
-            return false;
+            return null;
         }
         $checksum = hash_init('crc32b');
+        $sha256 = hash_init('sha256');
         $to = fopen($file, 'wb');
         try {
             while (!feof($from)) {
                 $bytes = @fread($from, self::CHUNK);
                 hash_update($checksum, $bytes);
+                hash_update($sha256, $bytes);
                 fwrite($to, $bytes);
             }
         } catch (LocalFileException) {
-            return false;
+            return null;
         } finally {
             fclose($to);
             fclose($from);
         }
 
-        return hexdec(hash_final($checksum)) === $stat['crc'];
+        return hexdec(hash_final($checksum)) === $stat['crc'] ? hash_final($sha256) : null;
     }
 
     private function clear(string $which = '*'): void

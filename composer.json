@@ -10,6 +10,7 @@
         "ext-pdo_pgsql": "*",
         "ext-zip": "*",
         "league/flysystem": "^3.36",
+        "league/mime-type-detection": "^1.16",
         "monolog/monolog": "^3.13",
         "nyholm/psr7": "^1.8",
         "open-telemetry/exporter-otlp": "^1.7",

@@ -89,4 +89,11 @@ final readonly class TakeoutNames
         // @phpstan-ignore theCodingMachineSafe.function
         return preg_match('/^(.+)-\d{3,}(\.[^.]+)$/', $file, $parts) === 1 ? $parts[1] . $parts[2] : null;
     }
+
+    /** The name of a file without the number of the part it was, when it was one (a file in no folder). */
+    #[NoThrow]
+    public static function withoutPartNumber(string $folder, string $file): string
+    {
+        return $folder === '' ? self::beforePartNumber($file) ?? $file : $file;
+    }
 }

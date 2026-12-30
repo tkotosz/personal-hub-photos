@@ -9,6 +9,9 @@ use App\Application\ContinueImport\Data\Step;
 use App\Domain\Import;
 use App\Domain\ImportReport;
 use App\Domain\Imports;
+use App\Domain\OriginalFiles;
+use App\Domain\OriginalRole;
+use App\Domain\Originals;
 use App\Domain\Photos;
 use App\Domain\TakeoutNames;
 use App\Domain\Takeouts;
@@ -24,6 +27,8 @@ use Psr\Clock\ClockInterface;
  * - a motion photo's clip belongs to its photo, whose picture stays;
  * - anything else is reported.
  *
+ * Its file, stored when its part was read, is moved to where it belongs.
+ *
  * The Takeout is deleted when that was asked for, every part was read, and there was a
  * photo in it: one without any is an export of something else, which is nobody's to delete here.
  */
@@ -33,38 +38,39 @@ final readonly class EndImport
         private Imports $imports,
         private Photos $photos,
         private Takeouts $takeouts,
+        private Originals $originals,
+        private OriginalFiles $originalFiles,
+        private PhotoOfFile $photoOfFile,
         private ClockInterface $clock,
     ) {
     }
 
     public function __invoke(Import $import): Progress
     {
+        $keep = new KeepOriginals($import->id, $this->originals, $this->originalFiles, $this->photos);
         $edited = 0;
         $clips = 0;
         $leftOver = [];
         foreach ($this->originalsFirst($import->id) as $file) {
-            if ($file->isLoose()) {
-                $photo = $this->photoOfLoose($import->id, $file);
-                if ($photo !== null) {
-                    $this->photos->keepPicture($photo, $file->picture);
-                    continue;
-                }
-            } elseif (($described = $this->photoOf($import->id, $file->folder, $file->name)) !== null) {
-                $this->photos->keepPicture($described, $file->picture);
-                continue;
-            } elseif (($original = $this->originalOf($import->id, $file)) !== null) {
-                // one nothing could be made a thumbnail of would only take the original's away
-                if ($file->picture->thumbnail !== null) {
-                    $this->photos->keepPicture($original, $file->picture);
-                }
-                ++$edited;
-                continue;
-            } elseif ($this->photoOfClip($import->id, $file) !== null) {
-                ++$clips;
+            $of = $this->photoOfFile->find($import->id, $file->folder, $file->name);
+            if ($of === null) {
+                $leftOver[] = $file->isLoose() ? $file->name : "$file->folder/$file->name";
+                $keep->belongsToNone($file->sha256, $file->name, $import->directory);
                 continue;
             }
-            $leftOver[] = $file->isLoose() ? $file->name : "$file->folder/$file->name";
+            // an edited copy nothing could be made a thumbnail of would only take the original's away
+            if (
+                $of->role === OriginalRole::Own
+                || ($of->role === OriginalRole::Edited && $file->picture->thumbnail !== null)
+            ) {
+                $this->photos->keepPicture($of->photoId, $file->picture);
+            }
+            $edited += (int) ($of->role === OriginalRole::Edited);
+            $clips += (int) ($of->role === OriginalRole::Clip);
+            $keep->belongs($file->sha256, TakeoutNames::withoutPartNumber($file->folder, $file->name), $of);
         }
+        // every file is stored already, or its part has failed: these are the ones moved now
+        $keep->finish();
         // the import as it is after its last part: the one given may be older than its failed parts
         $finished = $this->imports->finish(
             $import->id,
@@ -78,35 +84,6 @@ final readonly class EndImport
         return new Progress(Step::Finished, $finished->directory);
     }
 
-    private function photoOfLoose(string $importId, WaitingFile $file): ?string
-    {
-        $title = TakeoutNames::beforePartNumber($file->name);
-
-        return $title === null ? null : $this->imports->photoTitled($importId, $title);
-    }
-
-    private function originalOf(string $importId, WaitingFile $file): ?string
-    {
-        $original = TakeoutNames::originalOf($file->name);
-
-        return $original === null
-            ? null
-            : $this->photoOf($importId, $file->folder, $original);
-    }
-
-    /** The photo of a file, under any of the names its metadata can have. */
-    private function photoOf(string $importId, string $folder, string $name): ?string
-    {
-        foreach (TakeoutNames::metadataNamesOf($name) as $metadata) {
-            $photo = $this->imports->photoDescribedBy($importId, $folder, $metadata);
-            if ($photo !== null) {
-                return $photo;
-            }
-        }
-
-        return null;
-    }
-
     /** @return list<WaitingFile> the edited copies last: their picture takes the place of the original's */
     private function originalsFirst(string $importId): array
     {
@@ -117,12 +94,5 @@ final readonly class EndImport
             ...array_filter($files, static fn (WaitingFile $file): bool => !$isEdited($file)),
             ...array_filter($files, $isEdited),
         ];
-    }
-
-    private function photoOfClip(string $importId, WaitingFile $file): ?string
-    {
-        $start = TakeoutNames::photoOfClip($file->name);
-
-        return $start === null ? null : $this->imports->photoDescribedByStart($importId, $file->folder, $start);
     }
 }

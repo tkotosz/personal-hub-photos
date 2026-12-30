@@ -29,8 +29,10 @@ final class InMemoryImports implements Imports
     /** @var array<string, array<string, WaitingFile>> */
     private array $waiting = [];
 
-    public function __construct(private readonly InMemoryPhotos $photos)
-    {
+    public function __construct(
+        private readonly InMemoryPhotos $photos,
+        private readonly InMemoryOriginals $originals,
+    ) {
     }
 
     public function start(string $directory, array $parts, bool $deletesTakeout, DateTimeImmutable $at): Import
@@ -181,6 +183,8 @@ final class InMemoryImports implements Imports
             $import->withoutThumbnail,
             $report,
             $at,
+            $import->newOriginals,
+            $import->originals,
         );
         $this->imports[$finished->id] = $finished;
         if ($import->failedParts === []) {
@@ -214,6 +218,7 @@ final class InMemoryImports implements Imports
             }
         }
         $counts = $this->photos->countsOf($id);
+        $originals = $this->originals->countsOf($id);
 
         return new Import(
             $import->id,
@@ -226,6 +231,8 @@ final class InMemoryImports implements Imports
             $counts['new'],
             $counts['all'],
             $counts['withoutThumbnail'],
+            newOriginals: $originals['new'],
+            originals: $originals['all'],
         );
     }
 

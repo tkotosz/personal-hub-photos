@@ -4,13 +4,17 @@ declare(strict_types=1);
 
 namespace App\Tests\Application;
 
+use App\Application\ContinueImport\Data\Progress;
 use App\Application\StartImport\Data\TakeoutToImport;
 use App\Application\StartImport\StartImport;
 use App\Domain\Import;
 use App\Domain\ImportReport;
 use App\Infrastructure\InMemory\InMemoryImports;
+use App\Infrastructure\InMemory\InMemoryOriginalFiles;
 use App\Infrastructure\InMemory\InMemoryTakeouts;
+use App\Infrastructure\InMemory\NamedPictures;
 use Behat\Behat\Context\Context;
+use Behat\Gherkin\Node\TableNode;
 use Behat\Step\Then;
 use Behat\Step\When;
 use Turnout\Pipeline\BrokenPipe;
@@ -24,6 +28,8 @@ final class ContinueImportContext implements Context
         private readonly Pipelines $pipelines,
         private readonly InMemoryImports $imports,
         private readonly InMemoryTakeouts $takeouts,
+        private readonly InMemoryOriginalFiles $originalFiles,
+        private readonly NamedPictures $pictures,
         private readonly Importer $importer,
     ) {
     }
@@ -41,6 +47,20 @@ final class ContinueImportContext implements Context
         $this->takeouts->isDown = true;
         Assert::isInstanceOf($this->importer->step(), BrokenPipe::class);
         $this->takeouts->isDown = false;
+    }
+
+    #[When("the hub's files take nothing for a step")]
+    public function theFilesTakeNothingForAStep(): void
+    {
+        $this->originalFiles->isDown = true;
+        Assert::isInstanceOf($this->importer->step(), BrokenPipe::class);
+        $this->originalFiles->isDown = false;
+    }
+
+    #[When('the importer does a step')]
+    public function theImporterDoesAStep(): void
+    {
+        Assert::isInstanceOf($this->importer->step(), Progress::class);
     }
 
     #[When('the importer goes on')]
@@ -84,6 +104,37 @@ final class ContinueImportContext implements Context
     public function theTakeoutIsGone(string $name): void
     {
         Assert::false($this->takeouts->has(Importer::directory($name)));
+    }
+
+    #[Then('the files kept are')]
+    public function theFilesKeptAre(TableNode $expected): void
+    {
+        $files = [];
+        foreach ($expected->getColumnsHash() as ['file' => $file, 'content' => $content]) {
+            $files[$file] = hash('sha256', $content);
+        }
+        ksort($files);
+
+        Assert::same($this->originalFiles->all(), $files);
+    }
+
+    #[Then('/^the import stored (\d+) files? of (\d+)$/')]
+    public function theImportStored(int $new, int $files): void
+    {
+        $import = $this->lastImport();
+        Assert::same([$import->newOriginals, $import->originals], [$new, $files]);
+    }
+
+    #[Then("/^(\\d+) files? (?:was|were) sent to the hub's files$/")]
+    public function filesWereSent(int $files): void
+    {
+        Assert::same($this->originalFiles->sent, $files);
+    }
+
+    #[Then('/^(\d+) pictures were read$/')]
+    public function picturesWereRead(int $pictures): void
+    {
+        Assert::same($this->pictures->read, $pictures);
     }
 
     private function lastImport(): Import

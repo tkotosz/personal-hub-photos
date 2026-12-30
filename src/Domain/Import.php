@@ -18,6 +18,8 @@ final readonly class Import
      * @param int $newPhotos the photos this import brought first
      * @param int $photos the photos in this import, new and known
      * @param int $withoutThumbnail those of them nothing could be made a thumbnail of (yet)
+     * @param int $newOriginals the files this import stored in the hub's files
+     * @param int $originals the files in this import that are in the hub's files, new and known
      */
     #[NoThrow]
     public function __construct(
@@ -33,6 +35,8 @@ final readonly class Import
         public int $withoutThumbnail = 0,
         public ?ImportReport $report = null,
         public ?DateTimeImmutable $finishedAt = null,
+        public int $newOriginals = 0,
+        public int $originals = 0,
     ) {
     }
 }

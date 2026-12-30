@@ -15,10 +15,10 @@ query PhotosGet($id: ID!)
 }
 
 query PhotosImports($first: Int)
-@mcpTool(name: "photos_imports", description: "Lists the imports of Google Takeouts, newest first, and how far each is: the parts read and failed, the photos new and in all. `finishedAt` is null while one runs.") {
+@mcpTool(name: "photos_imports", description: "Lists the imports of Google Takeouts, newest first, and how far each is: the parts read and failed, the photos new and in all, and the files kept in photos/originals of the hub's files (`newOriginals` stored by it, `originals` in all). `finishedAt` is null while one runs.") {
   photoImports(first: $first) {
     id directory deletesTakeout requestedAt finishedAt parts partsRead failedParts { path problem }
-    newPhotos photos withoutThumbnail editedCopies clips leftOver
+    newPhotos photos withoutThumbnail newOriginals originals editedCopies clips leftOver
   }
 }
 

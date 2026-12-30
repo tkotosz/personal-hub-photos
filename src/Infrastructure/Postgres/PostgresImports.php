@@ -19,7 +19,7 @@ use RuntimeException;
 use Tkotosz\CloudEventsOutbox\EventRecorder;
 
 /**
- * The imports in the service's PostgreSQL database (`migrations/001-photos.sql`). An import's end
+ * The imports in the service's PostgreSQL database (`migrations/`). An import's end
  * and its events (into the outbox table through the same connection) are saved in one transaction.
  */
 final readonly class PostgresImports implements Imports
@@ -35,7 +35,11 @@ final readonly class PostgresImports implements Imports
         . 'coalesce(i.new_photos, (SELECT count(*) FROM photos p WHERE p.first_import_id = i.id)) AS new_photos, '
         . 'coalesce(i.photos, (SELECT count(*) FROM photos p WHERE p.last_import_id = i.id)) AS photos, '
         . 'coalesce(i.without_thumbnail, (SELECT count(*) FROM photos p WHERE p.last_import_id = i.id '
-        . 'AND p.thumbnail IS NULL)) AS without_thumbnail FROM imports i ';
+        . 'AND p.thumbnail IS NULL)) AS without_thumbnail, '
+        . 'coalesce(i.new_originals, (SELECT count(*) FROM originals o WHERE o.first_import_id = i.id '
+        . 'AND o.file_id IS NOT NULL)) AS new_originals, '
+        . 'coalesce(i.originals, (SELECT count(*) FROM originals o WHERE o.last_import_id = i.id '
+        . 'AND o.file_id IS NOT NULL)) AS originals FROM imports i ';
 
     public function __construct(private Store $store, private EventRecorder $events)
     {
@@ -144,8 +148,9 @@ final readonly class PostgresImports implements Imports
     {
         $picture = $file->picture;
         $this->store->rows(
-            'INSERT INTO import_waiting (import_id, folder, name, metadata, picture) VALUES (?, ?, ?, ?, ?) '
-            . 'ON CONFLICT (import_id, folder, name) DO UPDATE SET picture = excluded.picture',
+            'INSERT INTO import_waiting (import_id, folder, name, metadata, picture, sha256) '
+            . 'VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (import_id, folder, name) '
+            . 'DO UPDATE SET picture = excluded.picture, sha256 = excluded.sha256',
             [$importId, $file->folder, $file->name, TakeoutNames::metadataOf($file->name), Store::json([
                 'kind' => $picture->kind->value,
                 'width' => $picture->width,
@@ -153,7 +158,7 @@ final readonly class PostgresImports implements Imports
                 'durationSeconds' => $picture->durationSeconds,
                 'camera' => $picture->camera,
                 'thumbnail' => $picture->thumbnail,
-            ])],
+            ]), $file->sha256],
         );
     }
 
@@ -161,7 +166,7 @@ final readonly class PostgresImports implements Imports
     {
         $row = $this->store->row(
             'DELETE FROM import_waiting WHERE import_id = ? AND folder = ? AND metadata = ? '
-            . 'RETURNING folder, name, picture',
+            . 'RETURNING folder, name, picture, sha256',
             [$importId, $folder, $metadata],
         );
 
@@ -173,7 +178,7 @@ final readonly class PostgresImports implements Imports
         return array_map(
             static fn (array $row): WaitingFile => self::file(new Row($row)),
             $this->store->rows(
-                'SELECT folder, name, picture FROM import_waiting WHERE import_id = ? '
+                'SELECT folder, name, picture, sha256 FROM import_waiting WHERE import_id = ? '
                 . 'ORDER BY folder COLLATE "C", name COLLATE "C"',
                 [$importId],
             ),
@@ -185,13 +190,15 @@ final readonly class PostgresImports implements Imports
         return $this->store->inTransaction(function () use ($importId, $report, $at): Import {
             $counted = $this->get($importId);
             $this->store->rows(
-                'UPDATE imports SET finished_at = ?, new_photos = ?, photos = ?, without_thumbnail = ?, report = ? '
-                . 'WHERE id = ?',
+                'UPDATE imports SET finished_at = ?, new_photos = ?, photos = ?, without_thumbnail = ?, '
+                . 'new_originals = ?, originals = ?, report = ? WHERE id = ?',
                 [
                     Store::time($at),
                     $counted->newPhotos,
                     $counted->photos,
                     $counted->withoutThumbnail,
+                    $counted->newOriginals,
+                    $counted->originals,
                     Store::json([
                         'editedCopies' => $report->editedCopies,
                         'clips' => $report->clips,
@@ -225,7 +232,7 @@ final readonly class PostgresImports implements Imports
     {
         $this->store->rows(
             'UPDATE imports SET finished_at = NULL, new_photos = NULL, photos = NULL, without_thumbnail = NULL, '
-            . 'report = NULL, deletes_takeout = ? WHERE id = ?',
+            . 'new_originals = NULL, originals = NULL, report = NULL, deletes_takeout = ? WHERE id = ?',
             [$deletesTakeout ? 'true' : 'false', $id],
         );
         $this->store->rows(
@@ -269,7 +276,7 @@ final readonly class PostgresImports implements Imports
             $picture->maybeNumber('durationSeconds'),
             $picture->maybeText('camera'),
             $picture->maybeText('thumbnail'),
-        ));
+        ), $row->text('sha256'));
     }
 
     private static function import(Row $row): Import
@@ -294,6 +301,8 @@ final readonly class PostgresImports implements Imports
                 $read->texts('leftOver'),
             ),
             $row->maybeTime('finished_at'),
+            $row->integer('new_originals'),
+            $row->integer('originals'),
         );
     }
 }

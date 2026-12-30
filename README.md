@@ -1,9 +1,9 @@
 # photos
 
 A [personal-hub](https://github.com/tkotosz/personal-hub) service: the owner's photos and videos in
-Google Photos, as references. For each one it knows when and where it was taken, who is on it, its
-size and camera, the link that opens it in Google Photos, and a small thumbnail. The photos
-themselves stay in Google Photos.
+Google Photos. For each one it knows when and where it was taken, who is on it, its size and camera,
+the link that opens it in Google Photos, and a small thumbnail, and it keeps its file as it came in the
+hub's files.
 
 It is built with the [Turnout](https://turnout.readthedocs.io/) framework and meets the platform's
 service contract (personal-hub `docs/architecture.md`, section 7).
@@ -25,7 +25,7 @@ Google gives an app no way to read all of a person's photos. What it offers is
 1. Put the export's files into a directory of the hub's files: `photos/imports/<name>/`.
 2. Ask for the import: the tool `photos_import`, or the mutation `importPhotos`.
 3. The importer reads one part after another: it copies the part to its own disk, keeps what Google
-   says about each photo, makes a thumbnail of each file, and deletes the copy.
+   says about each photo, stores each file in the hub's files, makes its thumbnail, and deletes the copy.
 4. At the end the owner gets a notification with the counts. `photoImports` has the report.
 
 What to know about it:
@@ -41,8 +41,25 @@ What to know about it:
 - An importer that is stopped reads the part it was in again. A part that stopped it five times, that
   is damaged or that is gone counts as failed, and the import goes on. Asking for the same directory
   again reads the failed parts again.
-- With `deletesTakeout` the directory is deleted at the end, but only when every part was read and
-  there was a photo in it.
+- With `deletesTakeout` the directory is deleted at the end, but only when every part was read, the
+  hub's files took every file in it, and there was a photo in it.
+- A part with a file the hub's files refuse (one over their size limit) counts as failed, with the reason;
+  its other files are kept.
+
+**The originals** are the photo and video files as they came, in the hub's files:
+
+| Where | What |
+|---|---|
+| `photos/originals/<year>/<month>/` | The files of the photos taken then (UTC): each photo's own, its edited copy, its clip |
+| `photos/originals/waiting/` | While an import runs: files whose photo is not known yet |
+| `photos/originals/unmatched/<import>/` | Files that belong to no photo |
+
+A file is known by its content (SHA-256), so one that is in an album too, or in a later export, is
+stored once. Two files of one name in a month: the second is `beach (2).jpg`. The table `originals` has
+each file's id in the hub's files, which stays when it is moved, and `photo_originals` whose it is.
+Four files are sent at a time. Google Drive takes more than a second for each, so a first import of tens
+of thousands of files takes hours; a later one stores only what is new. The thumbnail of a known photo
+is not made again.
 
 **The thumbnails** are WebP files in `var/thumbnails`, at most 400 pixels, about 10 KB each. After
 each part they are also packed into one ZIP file in the hub's files (`photos/thumbnails/…`). On a
@@ -86,7 +103,7 @@ made by the tests.
 | It writes to | What is there |
 |---|---|
 | `/app/var/thumbnails` | The thumbnails: the importer writes them, the HTTP server reads them. A volume. |
-| `/app/var/work` | The part being read, up to the size of the largest part (some GB). On a disk, not in memory. |
+| `/app/var/work` | The part being read, up to the size of the largest part (the size the export was asked for in), and the files on their way. On a disk, not in memory. |
 | `/app/var/traces` | The failed runs (below). A volume. |
 | `/tmp` | Small temporary files |
 

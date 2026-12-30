@@ -38,12 +38,14 @@ final class TakeoutsContext implements Context
     #[Given('the Takeout :name holds')]
     public function theTakeoutHolds(string $name, TableNode $files): void
     {
-        foreach ($files->getColumnsHash() as ['part' => $part, 'file' => $file, 'link' => $link]) {
+        foreach ($files->getColumnsHash() as $row) {
+            ['part' => $part, 'file' => $file, 'link' => $link] = $row;
             $slash = strrpos($file, '/');
             $folder = $slash === false ? '' : substr($file, 0, $slash);
             $file = $slash === false ? $file : substr($file, $slash + 1);
             $title = explode('.supplemental-metadata', $file)[0];
-            $text = TakeoutNames::isJson($file) ? GoogleJson::of($link, $title) : '';
+            $taken = ($row['taken'] ?? '') ?: '2026-07-10 10:00';
+            $text = TakeoutNames::isJson($file) ? GoogleJson::of($link, $title, $taken) : $row['content'] ?? '';
             $this->takeouts->put(Importer::directory($name), $part, $folder, $file, $text);
         }
     }
