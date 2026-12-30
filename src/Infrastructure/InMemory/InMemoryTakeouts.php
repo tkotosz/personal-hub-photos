@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Infrastructure\InMemory;
 
 use App\Domain\NoSuchDirectory;
+use App\Domain\TakeoutFile;
 use App\Domain\TakeoutNames;
 use App\Domain\TakeoutPart;
 use App\Domain\TakeoutReader;
@@ -12,7 +13,10 @@ use App\Domain\Takeouts;
 use App\Domain\UnreadablePart;
 use RuntimeException;
 
-/** Takeouts in memory, for the application tests: each file is its text, and a media file's path is only its name. */
+/**
+ * Takeouts in memory, for the application tests: each file is its text (a media file without one: its
+ * name), and a media file's path is only its name.
+ */
 final class InMemoryTakeouts implements Takeouts
 {
     /** @var array<string, array<string, list<array{string, string, string}>>> directory → part → folder, name, text */
@@ -71,9 +75,10 @@ final class InMemoryTakeouts implements Takeouts
                 $reader->json($folder, $name, $text);
             }
         }
-        foreach ($files as [$folder, $name]) {
+        foreach ($files as [$folder, $name, $text]) {
             if (!TakeoutNames::isJson($name)) {
-                $reader->media($folder, $name, $name);
+                $content = $text === '' ? $name : $text;
+                $reader->media(new TakeoutFile($folder, $name, $name, hash('sha256', $content), strlen($content)));
             }
         }
 

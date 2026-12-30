@@ -208,11 +208,14 @@ final class AdminGraphQLEndpointTest extends TestCase
             1,
             new ImportReport(4, 5, ['x/y.jpg']),
             self::at(),
+            30,
+            40,
         )]));
 
         $answer = self::send(self::query(
             '{ photoImports(first: 5) { directory deletesTakeout requestedAt finishedAt partsRead '
-            . 'failedParts { path problem } newPhotos photos withoutThumbnail editedCopies clips leftOver } }',
+            . 'failedParts { path problem } newPhotos photos withoutThumbnail newOriginals originals '
+            . 'editedCopies clips leftOver } }',
         ), [ListImports::class => $list]);
 
         self::assertEquals(new ImportsQuery(5), $list->received());
@@ -226,6 +229,8 @@ final class AdminGraphQLEndpointTest extends TestCase
             'newPhotos' => 10,
             'photos' => 20,
             'withoutThumbnail' => 1,
+            'newOriginals' => 30,
+            'originals' => 40,
             'editedCopies' => 4,
             'clips' => 5,
             'leftOver' => ['x/y.jpg'],

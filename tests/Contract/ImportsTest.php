@@ -7,14 +7,18 @@ namespace App\Tests\Contract;
 use App\Domain\Import;
 use App\Domain\ImportReport;
 use App\Domain\Imports;
+use App\Domain\OriginalPlace;
+use App\Domain\Originals;
 use App\Domain\PhotoKind;
 use App\Domain\Photos;
 use App\Domain\Picture;
 use App\Domain\TakeoutPart;
 use App\Domain\WaitingFile;
 use App\Infrastructure\InMemory\InMemoryImports;
+use App\Infrastructure\InMemory\InMemoryOriginals;
 use App\Infrastructure\InMemory\InMemoryPhotos;
 use App\Infrastructure\Postgres\PostgresImports;
+use App\Infrastructure\Postgres\PostgresOriginals;
 use App\Infrastructure\Postgres\PostgresPhotos;
 use App\Infrastructure\Postgres\Store;
 use App\Tests\Support\GoogleJson;
@@ -36,13 +40,14 @@ final class ImportsTest extends TestCase
 
     private static ?PostgresSchema $schema = null;
 
-    /** @return iterable<string, array{Closure(): array{Imports, Photos}}> */
+    /** @return iterable<string, array{Closure(): array{Imports, Photos, Originals}}> */
     public static function adapters(): iterable
     {
         yield 'in memory' => [static function (): array {
             $photos = new InMemoryPhotos();
+            $originals = new InMemoryOriginals();
 
-            return [new InMemoryImports($photos), $photos];
+            return [new InMemoryImports($photos, $originals), $photos, $originals];
         }];
         yield 'PostgreSQL' => [static fn (): array => self::postgres()];
     }
@@ -53,11 +58,11 @@ final class ImportsTest extends TestCase
         self::$schema = null;
     }
 
-    /** @param Closure(): array{Imports, Photos} $adapter */
+    /** @param Closure(): array{Imports, Photos, Originals} $adapter */
     #[DataProvider('adapters')]
     public function testThePartsAreReadByNameAndTheImportIsCounted(Closure $adapter): void
     {
-        [$imports, $photos] = $adapter();
+        [$imports, $photos, $originals] = $adapter();
         self::assertNull($imports->unfinished());
         $import = self::start($imports, '2.zip', '1.zip');
         self::assertSame([2, 0], [$import->parts, $import->partsRead]);
@@ -69,6 +74,14 @@ final class ImportsTest extends TestCase
         $id = $photos->keep(GoogleJson::metadata('a', 'a.jpg'), $import->id, self::at());
         $photos->keep(GoogleJson::metadata('b', 'b.jpg'), $import->id, self::at());
         $photos->keepPicture($id, new Picture(PhotoKind::Photo, thumbnail: 'a'));
+        $earlier = '01a00000-0000-7000-8000-000000000000';
+        foreach (['new' => $import->id, 'known' => $earlier, 'not stored' => $import->id] as $content => $by) {
+            $originals->keep(hash('sha256', $content), 1, OriginalPlace::waiting($content), $by);
+            if ($content !== 'not stored') {
+                $originals->stored(hash('sha256', $content), $content, $import->id);
+            }
+            $originals->keep(hash('sha256', $content), 1, OriginalPlace::waiting($content), $import->id);
+        }
         $imports->partRead($import->id, $first, self::at());
         $second = $imports->nextPart($import->id);
         self::assertSame('2.zip', $second?->name());
@@ -79,15 +92,17 @@ final class ImportsTest extends TestCase
         self::assertSame(1, $running?->partsRead);
         self::assertSame([self::DIRECTORY . '/2.zip' => 'it is gone'], $running->failedParts);
         self::assertSame([2, 2, 1], [$running->newPhotos, $running->photos, $running->withoutThumbnail]);
+        self::assertSame([1, 2], [$running->newOriginals, $running->originals]);
 
         $finished = $imports->finish($import->id, new ImportReport(1, 2, ['x/y.jpg']), self::at());
         self::assertNull($imports->unfinished());
         self::assertEquals(new ImportReport(1, 2, ['x/y.jpg']), $finished->report);
         self::assertEquals(self::at(), $finished->finishedAt);
+        self::assertSame([1, 2], [$finished->newOriginals, $finished->originals]);
         self::assertEquals([$finished], $imports->latest(5));
     }
 
-    /** @param Closure(): array{Imports, Photos} $adapter */
+    /** @param Closure(): array{Imports, Photos, Originals} $adapter */
     #[DataProvider('adapters')]
     public function testAPartTheServiceWasAlwaysStoppedInFails(Closure $adapter): void
     {
@@ -101,7 +116,7 @@ final class ImportsTest extends TestCase
         self::assertArrayHasKey(self::DIRECTORY . '/1.zip', $imports->unfinished()->failedParts ?? []);
     }
 
-    /** @param Closure(): array{Imports, Photos} $adapter */
+    /** @param Closure(): array{Imports, Photos, Originals} $adapter */
     #[DataProvider('adapters')]
     public function testAnImportWithFailedPartsGoesOnWithThemAndWhatItKnew(Closure $adapter): void
     {
@@ -130,7 +145,7 @@ final class ImportsTest extends TestCase
         );
     }
 
-    /** @param Closure(): array{Imports, Photos} $adapter */
+    /** @param Closure(): array{Imports, Photos, Originals} $adapter */
     #[DataProvider('adapters')]
     public function testAFinishedDirectoryIsImportedAnew(Closure $adapter): void
     {
@@ -156,7 +171,7 @@ final class ImportsTest extends TestCase
         );
     }
 
-    /** @param Closure(): array{Imports, Photos} $adapter */
+    /** @param Closure(): array{Imports, Photos, Originals} $adapter */
     #[DataProvider('adapters')]
     public function testThePhotoOfAFileIsFoundOnlyWhenItIsTheOnlyOne(Closure $adapter): void
     {
@@ -177,17 +192,17 @@ final class ImportsTest extends TestCase
         self::assertNull($imports->photoTitled($id, 'a_b.jpg'), 'two have that name');
     }
 
-    /** @param Closure(): array{Imports, Photos} $adapter */
+    /** @param Closure(): array{Imports, Photos, Originals} $adapter */
     #[DataProvider('adapters')]
     public function testAFileWaitsUntilItIsTaken(Closure $adapter): void
     {
         [$imports] = $adapter();
         $id = self::start($imports, '1.zip')->id;
         $picture = new Picture(PhotoKind::Video, 1, 2, 3.5, 'Example "One"', 'abc');
-        $file = new WaitingFile('F', 'a(1).jpg', $picture);
+        $file = new WaitingFile('F', 'a(1).jpg', $picture, hash('sha256', 'a'));
         $imports->wait($id, $file);
         $imports->wait($id, $file);
-        $imports->wait($id, new WaitingFile('', 'z-001.mp4', new Picture(PhotoKind::Video)));
+        $imports->wait($id, new WaitingFile('', 'z-001.mp4', new Picture(PhotoKind::Video), hash('sha256', 'z')));
 
         self::assertSame(['z-001.mp4', 'a(1).jpg'], array_map(
             static fn (WaitingFile $file): string => $file->name,
@@ -205,7 +220,7 @@ final class ImportsTest extends TestCase
         $id = self::start($imports, '1.zip')->id;
         $photo = $photos->keep(GoogleJson::metadata('a', 'a.jpg'), $id, self::at());
         $imports->describes($id, 'F', 'a.jpg.supplemental-metadata.json', 'a.jpg', $photo);
-        $imports->wait($id, new WaitingFile('F', 'b.jpg', new Picture(PhotoKind::Photo)));
+        $imports->wait($id, new WaitingFile('F', 'b.jpg', new Picture(PhotoKind::Photo), hash('sha256', 'b')));
 
         $imports->finish($id, new ImportReport(0, 0, ['F/b.jpg']), self::at());
 
@@ -252,13 +267,13 @@ final class ImportsTest extends TestCase
         return new DateTimeImmutable('2026-12-22T12:00:00Z');
     }
 
-    /** @return array{Imports, Photos} */
+    /** @return array{Imports, Photos, Originals} */
     private static function postgres(): array
     {
         self::$schema = PostgresSchema::create();
         $store = new Store(self::$schema->pdo);
         $events = new EventRecorder(new PdoOutbox(self::$schema->pdo), 'photos');
 
-        return [new PostgresImports($store, $events), new PostgresPhotos($store)];
+        return [new PostgresImports($store, $events), new PostgresPhotos($store), new PostgresOriginals($store)];
     }
 }

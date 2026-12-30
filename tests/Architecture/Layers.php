@@ -42,6 +42,7 @@ final class Layers
                 Selector::inNamespace('Tkotosz\NoThrow'),
                 Selector::classname(RuntimeException::class),
                 Selector::classname(DateTimeImmutable::class),
+                Selector::classname(DateTimeZone::class),
                 Selector::classname(JsonException::class),
                 Selector::classname(BackedEnum::class),
                 Selector::classname(UnitEnum::class),
@@ -84,6 +85,8 @@ final class Layers
                 Selector::withFilepath('#/Application/\w+/ReadModel/#', true),
                 // the hub's files, the ZIP files in them, and the tools that read pictures
                 Selector::inNamespace('League\Flysystem'),
+                Selector::inNamespace('Symfony\Contracts\HttpClient'),
+                Selector::inNamespace('League\MimeTypeDetection'),
                 Selector::classname(ZipArchive::class),
                 Selector::inNamespace('Symfony\Component\Process'),
                 // the database, the events it records with a change, the request's correlation id

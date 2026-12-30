@@ -79,7 +79,8 @@ when a release needs a new setting, container or event label, which then changes
   - a contract test for each interface the application tests fake (`tests/Contract/`): the same
     cases for the in-memory and the real adapter, through a data provider;
   - `tests/Adapters/` for the adapters with a real tool behind them: real ZIP files, and pictures and
-    videos made by the test and read by vips and ffmpeg;
+    videos made by the test and read by vips and ffmpeg; the originals sent to a small files service in a
+    process of its own (`FilesServer`);
   - end to end (`tests/EndToEnd/`): a few, through the booted kernel.
   A behavior is tested at one level only. The conventions are tested too
   (`tests/Architecture/ConventionsTest.php`, PHPUnit): every context is listed in `behat.php`,
@@ -127,6 +128,12 @@ missing: harmless here):
   made with `buffer: false`, and the copy goes to `var/work`.
 - What is unreadable forever (`UnreadablePart`) and what may work the next time (an exception) are kept
   apart: only the first fails a part at once. A download that ended early is an exception.
+- An original's place is kept before it is stored there, so no other file gets it, and what was broken off
+  goes on. `ServiceOriginalFiles` never replaces a file (`If-None-Match: *`): what is at the place already is
+  compared by its checksum. It makes a directory before the first file for it: two uploads at once would make it
+  twice in Google Drive.
+- What is under way at `OriginalFiles` ends in no order. `KeepOriginals` waits for all of it before a part is
+  marked as read: a Takeout may be deleted only when all its files are in the hub's files.
 - PHP's ZIP reader only warns of a wrong checksum. `FilesTakeouts` checks it: a Takeout with a damaged
   file must not be deleted as if all of it had been read.
 

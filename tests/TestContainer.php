@@ -7,11 +7,15 @@ namespace App\Tests;
 use App\Application\CountPhotos\ReadModel\CountedPhotos;
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
 use App\Domain\Imports;
+use App\Domain\OriginalFiles;
+use App\Domain\Originals;
 use App\Domain\Photos;
 use App\Domain\Pictures;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
 use App\Infrastructure\InMemory\InMemoryImports;
+use App\Infrastructure\InMemory\InMemoryOriginalFiles;
+use App\Infrastructure\InMemory\InMemoryOriginals;
 use App\Infrastructure\InMemory\InMemoryPhotos;
 use App\Infrastructure\InMemory\InMemoryTakeouts;
 use App\Infrastructure\InMemory\InMemoryThumbnails;
@@ -46,8 +50,11 @@ final class TestContainer
     public static function kernel(array $services = []): Kernel
     {
         $photos = new InMemoryPhotos();
-        $imports = new InMemoryImports($photos);
+        $originals = new InMemoryOriginals();
+        $originalFiles = new InMemoryOriginalFiles();
+        $imports = new InMemoryImports($photos, $originals);
         $takeouts = new InMemoryTakeouts();
+        $pictures = new NamedPictures();
         $thumbnails = new InMemoryThumbnails();
 
         return Kernel::boot(dirname(__DIR__), [
@@ -57,11 +64,16 @@ final class TestContainer
             CountedPhotos::class => $photos,
             InMemoryImports::class => $imports,
             Imports::class => $imports,
+            InMemoryOriginals::class => $originals,
+            Originals::class => $originals,
+            InMemoryOriginalFiles::class => $originalFiles,
+            OriginalFiles::class => $originalFiles,
             InMemoryTakeouts::class => $takeouts,
             Takeouts::class => $takeouts,
             InMemoryThumbnails::class => $thumbnails,
             Thumbnails::class => $thumbnails,
-            Pictures::class => new NamedPictures(),
+            NamedPictures::class => $pictures,
+            Pictures::class => $pictures,
             PDO::class => self::database(),
             // what the service logs, kept out of the tests' output
             LoggerInterface::class => new NullLogger(),

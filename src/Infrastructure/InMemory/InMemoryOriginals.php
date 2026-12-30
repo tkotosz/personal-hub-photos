@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Infrastructure\InMemory;
+
+use App\Domain\Original;
+use App\Domain\OriginalPlace;
+use App\Domain\OriginalRole;
+use App\Domain\Originals;
+use App\Domain\PhotoFile;
+
+/** The originals in memory: the application tests' store. The contract tests hold it to what PostgreSQL does. */
+final class InMemoryOriginals implements Originals
+{
+    /** @var array<string, Original> by checksum */
+    private array $originals = [];
+
+    /** @var array<string, array{first: string, last: string}> the imports that held each, by its checksum */
+    private array $imports = [];
+
+    /** @var array<string, array<string, array{role: OriginalRole, import: string}>> photo → checksum */
+    private array $photos = [];
+
+    public function get(string $sha256): ?Original
+    {
+        return $this->originals[$sha256] ?? null;
+    }
+
+    public function isTaken(string $path, string $sha256): bool
+    {
+        return array_any(
+            $this->originals,
+            static fn (Original $original): bool => $original->sha256 !== $sha256
+                && in_array($path, [$original->place->path, $original->path], true),
+        );
+    }
+
+    public function keep(string $sha256, int $bytes, OriginalPlace $place, string $importId): void
+    {
+        $known = $this->get($sha256);
+        $this->originals[$sha256] = new Original($sha256, $bytes, $place, $known?->path, $known?->fileId);
+        $this->imports[$sha256] = ['first' => $this->imports[$sha256]['first'] ?? $importId, 'last' => $importId];
+    }
+
+    public function stored(string $sha256, string $path, string $fileId): void
+    {
+        $known = $this->get($sha256);
+        if ($known !== null) {
+            $this->originals[$sha256] = new Original($sha256, $known->bytes, $known->place, $path, $fileId);
+        }
+    }
+
+    public function belongs(string $sha256, PhotoFile $to, string $importId): void
+    {
+        $this->photos[$to->photoId][$sha256] = ['role' => $to->role, 'import' => $importId];
+    }
+
+    public function shownOf(string $photoId): ?OriginalRole
+    {
+        $files = array_filter(
+            $this->photos[$photoId] ?? [],
+            static fn (array $file): bool => $file['role'] !== OriginalRole::Clip,
+        );
+        usort($files, static fn (array $a, array $b): int => [$b['import'], $b['role'] === OriginalRole::Edited]
+            <=> [$a['import'], $a['role'] === OriginalRole::Edited]);
+
+        return $files[0]['role'] ?? null;
+    }
+
+    /** @return array{new: int, all: int} the stored files an import held */
+    public function countsOf(string $importId): array
+    {
+        $counts = ['new' => 0, 'all' => 0];
+        foreach ($this->imports as $sha256 => ['first' => $first, 'last' => $last]) {
+            $isStored = $this->get($sha256)?->fileId !== null;
+            $counts['new'] += (int) ($isStored && $first === $importId);
+            $counts['all'] += (int) ($isStored && $last === $importId);
+        }
+
+        return $counts;
+    }
+}

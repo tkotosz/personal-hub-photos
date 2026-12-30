@@ -29,6 +29,8 @@ final readonly class ImportAnswer
             'newPhotos' => $import->newPhotos,
             'photos' => $import->photos,
             'withoutThumbnail' => $import->withoutThumbnail,
+            'newOriginals' => $import->newOriginals,
+            'originals' => $import->originals,
             'editedCopies' => $import->report?->editedCopies,
             'clips' => $import->report?->clips,
             'leftOver' => $import->report?->leftOver,

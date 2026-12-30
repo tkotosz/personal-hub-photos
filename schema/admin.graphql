@@ -14,7 +14,7 @@ type PhotoPosition {
   longitude: Float!
 }
 
-"A photo or a video in the owner's Google Photos. The file itself is only there."
+"A photo or a video in the owner's Google Photos."
 type Photo {
   id: ID!
   "Opens it in Google Photos."
@@ -75,6 +75,10 @@ type PhotoImport {
   "The photos in it, new and known."
   photos: Int!
   withoutThumbnail: Int!
+  "The photo and video files it stored in the hub's files (photos/originals)."
+  newOriginals: Int!
+  "The files in it that are in the hub's files, stored by it or known before. The same file in several albums counts once."
+  originals: Int!
   "The edited copies found: each one's picture is shown in place of its original's. Null while it runs."
   editedCopies: Int
   "The clips of motion photos, which belong to their photos. Null while it runs."

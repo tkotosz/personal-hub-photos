@@ -5,15 +5,19 @@ declare(strict_types=1);
 use App\Application\CountPhotos\ReadModel\CountedPhotos;
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
 use App\Domain\Imports;
+use App\Domain\OriginalFiles;
+use App\Domain\Originals;
 use App\Domain\Photos;
 use App\Domain\Pictures;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
 use App\Infrastructure\Events\CorrelationIdExtension;
+use App\Infrastructure\Originals\ServiceOriginalFiles;
 use App\Infrastructure\Pictures\CommandPictures;
 use App\Infrastructure\Pictures\VolumeThumbnails;
 use App\Infrastructure\Postgres\Connection;
 use App\Infrastructure\Postgres\PostgresImports;
+use App\Infrastructure\Postgres\PostgresOriginals;
 use App\Infrastructure\Postgres\PostgresPhotos;
 use App\Infrastructure\Takeout\FilesTakeouts;
 use App\Presentation\Cli\Cli;
@@ -74,6 +78,7 @@ return [
     ListedPhotos::class => PostgresPhotos::class,
     CountedPhotos::class => PostgresPhotos::class,
     Imports::class => PostgresImports::class,
+    Originals::class => PostgresOriginals::class,
 
     // the Takeouts, in the service's own folder of the hub's files (photos/). A part has gigabytes:
     // the answer is not kept in memory (`buffer`), and the files service fetches all of it from
@@ -86,7 +91,15 @@ return [
     )),
     Takeouts::class => static fn (Container $c): Takeouts => new FilesTakeouts(
         $c->get(FilesystemOperator::class),
-        dirname(__DIR__) . '/var/work',
+        dirname(__DIR__) . '/var/work/part',
+    ),
+    // the photo and video files kept there: some sent at once, on the same disk as the part they come
+    // from (the files service first takes a file whole, then sends it to Google Drive: `timeout`)
+    OriginalFiles::class => static fn (Container $c): OriginalFiles => new ServiceOriginalFiles(
+        HttpClient::create(['timeout' => 1800]),
+        $required($c, 'FILES_URL'),
+        $required($c, 'SERVICE_TOKEN'),
+        dirname(__DIR__) . '/var/work/originals',
     ),
 
     // the photo and video files read by vips and ffmpeg; the thumbnails in a folder (a volume on the hub)
