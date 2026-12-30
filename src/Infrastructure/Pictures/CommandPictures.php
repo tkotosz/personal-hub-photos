@@ -119,13 +119,14 @@ final readonly class CommandPictures implements Pictures
 
     /**
      * A photo made smaller, its longer side at most this long. A file without its color profile has to be
-     * in sRGB: phones take photos in a wider space, which would look pale.
+     * in sRGB: phones take photos in a wider space, which would look pale. (vips 8.19 lists the option as
+     * `--output-profile` and takes this name too; the older one of the checks on GitHub knows only this.)
      */
     private function shrunk(string $path, int $side, int $quality): ?string
     {
         $picture = "$path.small.webp";
         $this->run([
-            'vipsthumbnail', $path, '--size', "{$side}x$side>", '--output-profile', 'srgb',
+            'vipsthumbnail', $path, '--size', "{$side}x$side>", '--export-profile', 'srgb',
             '-o', "{$picture}[Q=$quality,keep=none]",
         ]);
 
