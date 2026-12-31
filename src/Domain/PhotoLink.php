@@ -8,8 +8,8 @@ use Tkotosz\NoThrow\NoThrow;
 
 /**
  * The address that opens a photo in Google Photos: what a photo is known by. The same link is the
- * same photo, however often it is imported. Only an address of Google Photos is one, so a link
- * shown to the owner leads nowhere else.
+ * same photo, however often it is imported; another link can be the same photo too (`SamePhotos`). Only
+ * an address of Google Photos is one, so a link shown to the owner leads nowhere else.
  */
 final readonly class PhotoLink
 {

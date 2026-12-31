@@ -13,6 +13,7 @@ use App\Domain\OriginalFiles;
 use App\Domain\Originals;
 use App\Domain\Photos;
 use App\Domain\Pictures;
+use App\Domain\SamePhotos;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
 use App\Infrastructure\InMemory\InMemoryImports;
@@ -21,6 +22,7 @@ use App\Infrastructure\InMemory\InMemoryLargePictures;
 use App\Infrastructure\InMemory\InMemoryOriginalFiles;
 use App\Infrastructure\InMemory\InMemoryOriginals;
 use App\Infrastructure\InMemory\InMemoryPhotos;
+use App\Infrastructure\InMemory\InMemorySamePhotos;
 use App\Infrastructure\InMemory\InMemoryTakeouts;
 use App\Infrastructure\InMemory\InMemoryThumbnails;
 use App\Infrastructure\InMemory\NamedPictures;
@@ -79,6 +81,7 @@ final class TestContainer
             OriginalFiles::class => $originalFiles,
             InMemoryLargePictures::class => $largePictures,
             LargePictures::class => $largePictures,
+            SamePhotos::class => new InMemorySamePhotos($photos, $originals, $imports),
             InMemoryLargePictureFiles::class => $largePictureFiles,
             LargePictureFiles::class => $largePictureFiles,
             InMemoryTakeouts::class => $takeouts,

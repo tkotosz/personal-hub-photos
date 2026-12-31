@@ -56,6 +56,25 @@ final class InMemoryOriginals implements Originals
         $this->photos[$to->photoId][$sha256] = ['role' => $to->role, 'import' => $importId];
     }
 
+    /** @return list<string> the other photos whose own file is this photo's own file, by id */
+    public function photosWithTheFileOf(string $photoId): array
+    {
+        $own = $this->ownFilesOf($photoId);
+        $photos = array_filter(
+            array_map(strval(...), array_keys($this->photos)),
+            fn (string $other): bool => $other !== $photoId && array_intersect($own, $this->ownFilesOf($other)) !== [],
+        );
+        sort($photos);
+
+        return $photos;
+    }
+
+    public function join(string $knownId, string $newId): void
+    {
+        $this->photos[$knownId] = [...$this->photos[$knownId] ?? [], ...$this->photos[$newId] ?? []];
+        unset($this->photos[$newId]);
+    }
+
     public function shownOf(string $photoId): ?OriginalRole
     {
         return array_first($this->shownFirst($photoId))['role'] ?? null;
@@ -83,6 +102,17 @@ final class InMemoryOriginals implements Originals
         }
 
         return $counts;
+    }
+
+    /** @return list<string> their checksums */
+    private function ownFilesOf(string $photoId): array
+    {
+        $own = array_filter(
+            $this->photos[$photoId] ?? [],
+            static fn (array $file): bool => $file['role'] === OriginalRole::Own,
+        );
+
+        return array_map(strval(...), array_keys($own));
     }
 
     /** @return array<string, array{role: OriginalRole, import: string}> by checksum, the one shown first */

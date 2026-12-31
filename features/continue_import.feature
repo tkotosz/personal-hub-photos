@@ -5,6 +5,8 @@ Feature: Import a Takeout
 
   Rules:
     - A photo is known by its link: importing it again updates it, and never doubles it.
+    - An album is exported with links of its own. A new photo with the file and the moment of one known
+      before is that photo. It keeps the link that came into Google Photos first.
     - A photo and its metadata can be in different parts, in either order.
     - An edited copy is what Google Photos shows: its picture takes the place of its original's.
     - A motion photo's clip belongs to its photo, and changes nothing.
@@ -183,6 +185,81 @@ Feature: Import a Takeout
       | beach | beach.jpg | beach.jpg    |
       | lake  | lake.jpg  | lake.jpg     |
     And the import brought 1 new photo of 2
+
+  Scenario: An album exported later brings no photo a second time
+    Given the Takeout "spring" holds
+      | part  | file                                                | link  | added            |
+      | 1.zip | Photos of 2026/beach.jpg                            |       |                  |
+      | 1.zip | Photos of 2026/beach.jpg.supplemental-metadata.json | beach | 2026-07-10 10:01 |
+    And "spring" was imported
+    And the Takeout "album" holds
+      | part  | file                                      | link           | added            |
+      | 1.zip | Trip/beach.jpg                            |                |                  |
+      | 1.zip | Trip/beach.jpg.supplemental-metadata.json | beach in album | 2026-07-20 18:00 |
+      | 1.zip | Trip/lake.jpg                             |                |                  |
+      | 1.zip | Trip/lake.jpg.supplemental-metadata.json  | lake in album  | 2026-07-20 18:00 |
+    When "album" is imported
+    Then the photos are
+      | link          | file      | thumbnail of |
+      | beach         | beach.jpg | beach.jpg    |
+      | lake in album | lake.jpg  | lake.jpg     |
+    And the import brought 1 new photo of 2
+    And the import stored 1 file of 2
+
+  Scenario: An album exported before the year gives way to the photo in the library
+    Given the Takeout "album" holds
+      | part  | file                                      | link           | added            |
+      | 1.zip | Trip/beach.jpg                            |                |                  |
+      | 1.zip | Trip/beach.jpg.supplemental-metadata.json | beach in album | 2026-07-20 18:00 |
+    And "album" was imported
+    And the Takeout "summer" holds
+      | part  | file                                                | link  | added            |
+      | 1.zip | Photos of 2026/beach.jpg                            |       |                  |
+      | 1.zip | Photos of 2026/beach-edited.jpg                     |       |                  |
+      | 2.zip | Photos of 2026/beach.jpg.supplemental-metadata.json | beach | 2026-07-10 10:01 |
+    When "summer" is imported
+    Then the photos are
+      | link  | file      | thumbnail of     |
+      | beach | beach.jpg | beach-edited.jpg |
+    And the import brought 0 new photos of 1
+
+  Scenario Outline: Photos that only look the same are two
+    Given the Takeout "spring" holds
+      | part  | file                                                | link  | taken            | content |
+      | 1.zip | Photos of 2026/beach.jpg                            |       |                  | sand    |
+      | 1.zip | Photos of 2026/beach.jpg.supplemental-metadata.json | beach | 2026-07-10 10:00 |         |
+    And "spring" was imported
+    And the Takeout "album" holds
+      | part  | file                                      | link  | taken   | content   |
+      | 1.zip | Trip/beach.jpg                            |       |         | <content> |
+      | 1.zip | Trip/beach.jpg.supplemental-metadata.json | other | <taken> |           |
+    When "album" is imported
+    Then the import brought 1 new photo of 1
+
+    Examples:
+      | taken            | content |
+      | 2026-07-10 10:00 | sea     |
+      | 2026-07-10 10:01 | sand    |
+
+  Scenario: A part of an album that failed is read later
+    Given the Takeout "spring" holds
+      | part  | file                                                | link  |
+      | 1.zip | Photos of 2026/beach.jpg                            |       |
+      | 1.zip | Photos of 2026/beach.jpg.supplemental-metadata.json | beach |
+    And "spring" was imported
+    And the Takeout "album" holds
+      | part  | file                                      | link           |
+      | 1.zip | Trip/beach.jpg                            |                |
+      | 1.zip | Trip/beach.jpg.supplemental-metadata.json | beach in album |
+      | 2.zip | Trip/beach-edited.jpg                     |                |
+    And part "2.zip" of "album" is damaged
+    And "album" was imported
+    And part "2.zip" of "album" was repaired
+    When "album" is imported
+    Then the photos are
+      | link  | file      | thumbnail of     |
+      | beach | beach.jpg | beach-edited.jpg |
+    And the import found 1 edited copy, 0 clips and no file left over
 
   Scenario: A Takeout is kept unless its deletion was asked for
     Given the Takeout "spring" holds

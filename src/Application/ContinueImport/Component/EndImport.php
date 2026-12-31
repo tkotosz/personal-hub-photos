@@ -13,6 +13,7 @@ use App\Domain\OriginalFiles;
 use App\Domain\OriginalRole;
 use App\Domain\Originals;
 use App\Domain\Photos;
+use App\Domain\SamePhotos;
 use App\Domain\TakeoutNames;
 use App\Domain\Takeouts;
 use App\Domain\WaitingFile;
@@ -27,7 +28,8 @@ use Psr\Clock\ClockInterface;
  * - a motion photo's clip belongs to its photo, whose picture stays;
  * - anything else is reported.
  *
- * Its file, stored when its part was read, is moved to where it belongs.
+ * Its file, stored when its part was read, is moved to where it belongs. Then a new photo that is one known before,
+ * under another link, is joined to it (`SamePhotos`).
  *
  * The Takeout is deleted when that was asked for, every part was read, and there was a
  * photo in it: one without any is an export of something else, which is nobody's to delete here.
@@ -41,6 +43,7 @@ final readonly class EndImport
         private Originals $originals,
         private OriginalFiles $originalFiles,
         private PhotoOfFile $photoOfFile,
+        private SamePhotos $samePhotos,
         private ClockInterface $clock,
     ) {
     }
@@ -71,6 +74,8 @@ final readonly class EndImport
         }
         // every file is stored already, or its part has failed: these are the ones moved now
         $keep->finish();
+        // only now is it known which file each photo has
+        $this->samePhotos->join($import->id, $this->clock->now());
         // the import as it is after its last part: the one given may be older than its failed parts
         $finished = $this->imports->finish(
             $import->id,

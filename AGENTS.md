@@ -126,6 +126,8 @@ missing: harmless here):
   an export goes there, with a case in `TakeoutNamesTest` (an invented name) and a scenario.
 - A part has gigabytes. It is never in memory and never in `/tmp` (memory on the hub): the HTTP client is
   made with `buffer: false`, and the copy goes to `var/work`.
+- An album has links of its own for the photos in it, so the same photo comes under two links. Which file a new photo
+  has is only known at the import's end: there it is joined to the one known before (`SamePhotos`).
 - What is unreadable forever (`UnreadablePart`) and what may work the next time (an exception) are kept
   apart: only the first fails a part at once. A download that ended early is an exception.
 - An original's place is kept before it is stored there, so no other file gets it, and what was broken off

@@ -32,6 +32,8 @@ Google gives an app no way to read all of a person's photos. What it offers is
 What to know about it:
 
 - A photo is known by its link. Importing the same photo again updates it, and never doubles it.
+- An album is exported with links of its own. So a new photo whose file and moment are those of a photo known before
+  is that photo: it keeps its id, and has the link that came into Google Photos first (`src/Domain/SamePhotos.php`).
 - A photo deleted in Google Photos stays known here: an export does not say what was deleted.
 - An export names files in its own way, and that is the only thing that says which belong together
   (`src/Domain/TakeoutNames.php`): the metadata file of each photo, edited copies, the clips of
