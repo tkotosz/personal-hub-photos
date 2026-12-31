@@ -45,7 +45,10 @@ final class TakeoutsContext implements Context
             $file = $slash === false ? $file : substr($file, $slash + 1);
             $title = explode('.supplemental-metadata', $file)[0];
             $taken = ($row['taken'] ?? '') ?: '2026-07-10 10:00';
-            $text = TakeoutNames::isJson($file) ? GoogleJson::of($link, $title, $taken) : $row['content'] ?? '';
+            $added = ($row['added'] ?? '') ?: '2026-07-14 03:33';
+            $text = TakeoutNames::isJson($file)
+                ? GoogleJson::of($link, $title, $taken, added: $added)
+                : $row['content'] ?? '';
             $this->takeouts->put(Importer::directory($name), $part, $folder, $file, $text);
         }
     }

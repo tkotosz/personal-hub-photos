@@ -12,7 +12,7 @@ interface Photos
 {
     /**
      * Keeps what Google says about a photo: a new photo, or, when its link is known, the new state of
-     * that one (its picture stays).
+     * that one (its picture stays). Under another link of a photo (`SamePhotos`) only the import is kept.
      *
      * @return non-empty-string the photo's id
      * @throws RuntimeException the store is down

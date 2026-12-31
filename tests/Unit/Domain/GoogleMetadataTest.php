@@ -31,6 +31,7 @@ final class GoogleMetadataTest extends TestCase
         self::assertSame('https://photos.google.com/photo/a', $metadata->link->asString());
         self::assertSame('beach.jpg', $metadata->fileName);
         self::assertSame('2026-07-10T10:00:00+00:00', $metadata->takenAt->format('c'));
+        self::assertSame('2026-07-14T03:33:00+00:00', $metadata->addedAt?->format('c'));
         self::assertEquals(Position::from(10.5, -20.25), $metadata->position);
         self::assertSame(['Ada Example'], $metadata->people);
         self::assertSame('At the sea', $metadata->description);
@@ -58,6 +59,7 @@ final class GoogleMetadataTest extends TestCase
 
         self::assertInstanceOf(GoogleMetadata::class, $metadata);
         self::assertEquals(Position::from(1.5, 2.5), $metadata->position);
+        self::assertNull($metadata->addedAt);
         self::assertSame('1969-12-31T23:59:55+00:00', $metadata->takenAt->format('c'));
     }
 

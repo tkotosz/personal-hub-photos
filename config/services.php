@@ -11,6 +11,7 @@ use App\Domain\OriginalFiles;
 use App\Domain\Originals;
 use App\Domain\Photos;
 use App\Domain\Pictures;
+use App\Domain\SamePhotos;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
 use App\Infrastructure\Events\CorrelationIdExtension;
@@ -23,6 +24,7 @@ use App\Infrastructure\Postgres\PostgresImports;
 use App\Infrastructure\Postgres\PostgresLargePictures;
 use App\Infrastructure\Postgres\PostgresOriginals;
 use App\Infrastructure\Postgres\PostgresPhotos;
+use App\Infrastructure\Postgres\PostgresSamePhotos;
 use App\Infrastructure\Takeout\FilesTakeouts;
 use App\Presentation\Cli\Cli;
 use App\Presentation\Http\Api;
@@ -85,6 +87,7 @@ return [
     Imports::class => PostgresImports::class,
     Originals::class => PostgresOriginals::class,
     LargePictures::class => PostgresLargePictures::class,
+    SamePhotos::class => PostgresSamePhotos::class,
 
     // the Takeouts, in the service's own folder of the hub's files (photos/). A part has gigabytes:
     // the answer is not kept in memory (`buffer`), and the files service fetches all of it from

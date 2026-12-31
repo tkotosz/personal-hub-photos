@@ -10,8 +10,8 @@ use Tkotosz\NoThrow\NoThrow;
 
 /**
  * What Google says about a photo in the JSON file beside it in a Takeout: its link, the name it was
- * uploaded with, when and where it was taken. The file's text is kept whole, for what is not read
- * from it yet: the Takeout itself is deleted after its import.
+ * uploaded with, when and where it was taken, when it came into Google Photos. The file's text is kept
+ * whole, for what is not read from it yet: the Takeout itself is deleted after its import.
  */
 final readonly class GoogleMetadata
 {
@@ -21,6 +21,7 @@ final readonly class GoogleMetadata
         public PhotoLink $link,
         public string $fileName,
         public DateTimeImmutable $takenAt,
+        public ?DateTimeImmutable $addedAt,
         public ?Position $position,
         public ?string $description,
         public array $people,
@@ -54,6 +55,7 @@ final readonly class GoogleMetadata
             $link,
             self::text($data['title']) ?? '',
             $takenAt,
+            self::time($data['creationTime'] ?? null),
             self::position($data['geoData'] ?? null) ?? self::position($data['geoDataExif'] ?? null),
             self::text($data['description'] ?? null),
             self::people($data['people'] ?? null),

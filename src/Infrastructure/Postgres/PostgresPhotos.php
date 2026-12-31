@@ -21,7 +21,7 @@ use App\Infrastructure\Uuid7;
 use DateTimeImmutable;
 use RuntimeException;
 
-/** The photos in the service's PostgreSQL database (`migrations/001-photos.sql`). */
+/** The photos in the service's PostgreSQL database (`migrations/001-photos.sql`, `004-same-photos.sql`). */
 final readonly class PostgresPhotos implements Photos, ListedPhotos, CountedPhotos
 {
     private const string COLUMNS = 'p.id, p.link, p.file_name, p.kind, p.taken_at, p.latitude, p.longitude, '
@@ -36,20 +36,30 @@ final readonly class PostgresPhotos implements Photos, ListedPhotos, CountedPhot
 
     public function keep(GoogleMetadata $metadata, string $importId, DateTimeImmutable $at): string
     {
+        // under another of its links: what Google says of it under its own link stays
+        $known = $this->store->row(
+            'UPDATE photos SET last_import_id = ?, updated_at = ? '
+            . 'WHERE id = (SELECT photo_id FROM photo_links WHERE link = ?) RETURNING id',
+            [$importId, Store::time($at), $metadata->link->asString()],
+        );
+        if ($known !== null) {
+            return new Row($known)->id('id');
+        }
         $row = $this->store->row(
-            'INSERT INTO photos (id, link, file_name, kind, taken_at, latitude, longitude, description, people, '
-            . 'metadata, first_import_id, last_import_id, created_at, updated_at) '
-            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+            'INSERT INTO photos (id, link, file_name, kind, taken_at, added_at, latitude, longitude, description, '
+            . 'people, metadata, first_import_id, last_import_id, created_at, updated_at) '
+            . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
             . 'ON CONFLICT (link) DO UPDATE SET file_name = excluded.file_name, taken_at = excluded.taken_at, '
-            . 'latitude = excluded.latitude, longitude = excluded.longitude, description = excluded.description, '
-            . 'people = excluded.people, metadata = excluded.metadata, last_import_id = excluded.last_import_id, '
-            . 'updated_at = excluded.updated_at RETURNING id',
+            . 'added_at = excluded.added_at, latitude = excluded.latitude, longitude = excluded.longitude, '
+            . 'description = excluded.description, people = excluded.people, metadata = excluded.metadata, '
+            . 'last_import_id = excluded.last_import_id, updated_at = excluded.updated_at RETURNING id',
             [
                 Uuid7::at($at),
                 $metadata->link->asString(),
                 $metadata->fileName,
                 PhotoKind::ofFile($metadata->fileName)->value,
                 Store::time($metadata->takenAt),
+                $metadata->addedAt === null ? null : Store::time($metadata->addedAt),
                 $metadata->position?->latitude,
                 $metadata->position?->longitude,
                 $metadata->description,

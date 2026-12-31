@@ -23,12 +23,13 @@ final readonly class GoogleJson
         array $people = [],
         string $description = '',
         bool $isTrashed = false,
+        string $added = '2026-07-14 03:33',
     ): string {
         return json_encode([
             'title' => $title,
             'description' => $description,
             'imageViews' => '3',
-            'creationTime' => ['timestamp' => '1784000000', 'formatted' => 'not read'],
+            'creationTime' => ['timestamp' => (string) strtotime("$added UTC"), 'formatted' => 'not read'],
             'photoTakenTime' => ['timestamp' => (string) strtotime("$taken UTC"), 'formatted' => 'not read'],
             'geoData' => [
                 'latitude' => $position->latitude ?? 0.0,
@@ -48,8 +49,11 @@ final readonly class GoogleJson
         ?Position $position = null,
         array $people = [],
         string $description = '',
+        string $added = '2026-07-14 03:33',
     ): GoogleMetadata {
-        $metadata = GoogleMetadata::from(self::of($link, $title, $taken, $position, $people, $description));
+        $metadata = GoogleMetadata::from(
+            self::of($link, $title, $taken, $position, $people, $description, added: $added),
+        );
 
         return $metadata instanceof GoogleMetadata ? $metadata : throw new LogicException($metadata->why);
     }

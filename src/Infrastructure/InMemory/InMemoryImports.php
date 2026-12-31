@@ -119,6 +119,18 @@ final class InMemoryImports implements Imports
         ];
     }
 
+    /** What described the new photo describes the known one. */
+    public function join(string $knownId, string $newId): void
+    {
+        foreach ($this->metadata as $importId => $files) {
+            foreach ($files as $key => $file) {
+                if ($file['photo'] === $newId) {
+                    $this->metadata[$importId][$key] = ['photo' => $knownId] + $file;
+                }
+            }
+        }
+    }
+
     public function photoDescribedBy(string $importId, string $folder, string $metadata): ?string
     {
         return $this->metadata[$importId]["$folder/$metadata"]['photo'] ?? null;
