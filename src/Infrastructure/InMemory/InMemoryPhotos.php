@@ -30,8 +30,17 @@ final class InMemoryPhotos implements Photos, ListedPhotos, CountedPhotos
     /** @var array<string, ?DateTimeImmutable> when each came into Google Photos, by its id */
     private array $added = [];
 
+    /** @var array<string, string> the photo's id by each of its other links */
+    private array $otherLinks = [];
+
     public function keep(GoogleMetadata $metadata, string $importId, DateTimeImmutable $at): string
     {
+        $other = $this->otherLinks[$metadata->link->asString()] ?? null;
+        if ($other !== null) {
+            $this->imports[$other] = ['last' => $importId] + $this->imports[$other];
+
+            return $this->photos[$other]->id;
+        }
         $known = array_find(
             $this->photos,
             static fn (Photo $photo): bool => $photo->link->equals($metadata->link),
@@ -79,6 +88,7 @@ final class InMemoryPhotos implements Photos, ListedPhotos, CountedPhotos
             $new->picture->thumbnail === null ? $known->picture : $new->picture,
         );
         $this->added[$knownId] = $isNewFirst ? $addedNew : $addedKnown;
+        $this->otherLinks[($isNewFirst ? $known : $new)->link->asString()] = $knownId;
         $this->imports[$knownId] = ['last' => $importId] + $this->imports[$knownId];
         unset($this->photos[$newId], $this->added[$newId], $this->imports[$newId]);
     }

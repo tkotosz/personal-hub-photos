@@ -16,7 +16,8 @@ interface SamePhotos
     /**
      * Joins each photo that is new with this import to the one known before it, when both have the same file and were
      * taken at the same moment. The known photo stays, with its id, and gets the files and the picture of this import.
-     * Of the two links it has the one that came into Google Photos first: the library's, not the album's.
+     * It has the link that came into Google Photos first: the library's, not the album's. It is known by the other one
+     * too from then on (`Photos::keep()`).
      *
      * Photos that were known before the import are never joined, nor two that are both new.
      *

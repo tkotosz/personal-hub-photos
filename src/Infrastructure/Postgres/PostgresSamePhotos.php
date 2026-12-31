@@ -10,10 +10,6 @@ use DateTimeImmutable;
 /** The same photo under two links, joined in the service's PostgreSQL database. */
 final readonly class PostgresSamePhotos implements SamePhotos
 {
-    /** when a photo came into Google Photos, in seconds; null when its metadata does not say */
-    private const string ADDED = "CASE WHEN %1\$s.metadata->'creationTime'->>'timestamp' ~ '^-?[0-9]{1,11}$' "
-        . "THEN (%1\$s.metadata->'creationTime'->>'timestamp')::bigint END";
-
     public function __construct(private Store $store)
     {
     }
@@ -59,16 +55,33 @@ final readonly class PostgresSamePhotos implements SamePhotos
             . 'FROM photos n WHERE k.id = ? AND n.id = ? AND n.thumbnail IS NOT NULL',
             [$known, $new],
         );
-        $cameFirst = $this->store->row(
-            'UPDATE photos k SET file_name = n.file_name, latitude = n.latitude, longitude = n.longitude, '
-            . 'description = n.description, people = n.people, metadata = n.metadata '
-            . 'FROM photos n WHERE k.id = ? AND n.id = ? AND '
-            . sprintf(self::ADDED, 'n') . ' < ' . sprintf(self::ADDED, 'k') . ' RETURNING n.link',
-            [$known, $new],
+        // one that was made stays; a wanted one is made for the known photo
+        $this->store->rows(
+            'UPDATE large_pictures SET photo_id = ? WHERE photo_id = ? '
+            . 'AND NOT EXISTS (SELECT 1 FROM large_pictures WHERE photo_id = ?)',
+            [$known, $new, $known],
         );
-        $this->store->rows('DELETE FROM photos WHERE id = ?', [$new]);
-        if ($cameFirst !== null) {
-            $this->store->rows('UPDATE photos SET link = ? WHERE id = ?', [new Row($cameFirst)->text('link'), $known]);
+        $links = new Row($this->store->row(
+            'SELECT k.link AS known, n.link AS new, coalesce(n.added_at < k.added_at, FALSE) AS is_new_first '
+            . 'FROM photos k, photos n WHERE k.id = ? AND n.id = ?',
+            [$known, $new],
+        ) ?? []);
+        $isNewFirst = $links->isTrue('is_new_first');
+        if ($isNewFirst) {
+            $this->store->rows(
+                'UPDATE photos k SET file_name = n.file_name, latitude = n.latitude, longitude = n.longitude, '
+                . 'description = n.description, people = n.people, metadata = n.metadata, added_at = n.added_at '
+                . 'FROM photos n WHERE k.id = ? AND n.id = ?',
+                [$known, $new],
+            );
         }
+        $this->store->rows('DELETE FROM photos WHERE id = ?', [$new]);
+        if ($isNewFirst) {
+            $this->store->rows('UPDATE photos SET link = ? WHERE id = ?', [$links->text('new'), $known]);
+        }
+        $this->store->rows(
+            'INSERT INTO photo_links (link, photo_id) VALUES (?, ?)',
+            [$links->text($isNewFirst ? 'known' : 'new'), $known],
+        );
     }
 }

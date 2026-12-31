@@ -6,7 +6,8 @@ Feature: Import a Takeout
   Rules:
     - A photo is known by its link: importing it again updates it, and never doubles it.
     - An album is exported with links of its own. A new photo with the file and the moment of one known
-      before is that photo. It keeps the link that came into Google Photos first.
+      before is that photo. It has the link that came into Google Photos first, and is known by the
+      other one too.
     - A photo and its metadata can be in different parts, in either order.
     - An edited copy is what Google Photos shows: its picture takes the place of its original's.
     - A motion photo's clip belongs to its photo, and changes nothing.
@@ -260,6 +261,26 @@ Feature: Import a Takeout
       | link  | file      | thumbnail of     |
       | beach | beach.jpg | beach-edited.jpg |
     And the import found 1 edited copy, 0 clips and no file left over
+
+  Scenario: A part of an album that says which photo it was fails, and is read again
+    Given the Takeout "spring" holds
+      | part  | file                                                | link  | added            |
+      | 1.zip | Photos of 2026/beach.jpg                            |       |                  |
+      | 1.zip | Photos of 2026/beach.jpg.supplemental-metadata.json | beach | 2026-07-10 10:01 |
+    And "spring" was imported
+    And the Takeout "album" holds
+      | part  | file                                          | link           | added            |
+      | 1.zip | Trip/beach.jpg                                |                |                  |
+      | 2.zip | Trip/beach.jpg.supplemental-metadata.json     | beach in album | 2026-07-20 18:00 |
+      | 2.zip | Trip/too large.mp4                            |                |                  |
+      | 2.zip | Trip/too large.mp4.supplemental-metadata.json | large          | 2026-07-20 18:00 |
+    And "album" was imported
+    When "album" is imported
+    Then the photos are
+      | link  | file          | thumbnail of  |
+      | beach | beach.jpg     | beach.jpg     |
+      | large | too large.mp4 | too large.mp4 |
+    And the import brought 1 new photo of 2
 
   Scenario: A Takeout is kept unless its deletion was asked for
     Given the Takeout "spring" holds

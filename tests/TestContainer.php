@@ -81,7 +81,7 @@ final class TestContainer
             OriginalFiles::class => $originalFiles,
             InMemoryLargePictures::class => $largePictures,
             LargePictures::class => $largePictures,
-            SamePhotos::class => new InMemorySamePhotos($photos, $originals, $imports),
+            SamePhotos::class => new InMemorySamePhotos($photos, $originals, $imports, $largePictures),
             InMemoryLargePictureFiles::class => $largePictureFiles,
             LargePictureFiles::class => $largePictureFiles,
             InMemoryTakeouts::class => $takeouts,

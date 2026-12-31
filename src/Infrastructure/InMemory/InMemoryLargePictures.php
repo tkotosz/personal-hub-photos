@@ -55,6 +55,14 @@ final class InMemoryLargePictures implements LargePictures
         return null;
     }
 
+    public function join(string $knownId, string $newId): void
+    {
+        if (isset($this->pictures[$newId])) {
+            $this->pictures[$knownId] ??= $this->pictures[$newId];
+            unset($this->pictures[$newId]);
+        }
+    }
+
     public function made(WantedPicture $wanted, string $fileId): void
     {
         $this->pictures[$wanted->photoId] = [
