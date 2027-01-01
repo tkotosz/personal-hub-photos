@@ -80,7 +80,6 @@ final class InMemoryOriginals implements Originals
         return array_first($this->shownFirst($photoId))['role'] ?? null;
     }
 
-    /** The file that `shownOf()` tells of, among those that are stored: what a large picture is made of. */
     public function shownFileOf(string $photoId): ?Original
     {
         $stored = array_filter(

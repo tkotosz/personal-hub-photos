@@ -59,13 +59,14 @@ final class ApplicationTest extends TestCase
         ]));
         $kernel->container()->get(Importer::class)->run();
         $list = $kernel->handle(Requests::json('/graphql/admin', [
-            'query' => '{ photos { nodes { fileName thumbnail } } photoImports { newPhotos } }',
+            'query' => '{ photos { nodes { fileName thumbnail original { id } } } photoImports { newPhotos } }',
         ]));
 
         self::assertSame(['data' => [
             'photos' => ['nodes' => [[
                 'fileName' => 'beach.jpg',
                 'thumbnail' => base64_encode('thumbnail of beach.jpg'),
+                'original' => ['id' => '01b00000-0000-7000-8000-000000000001'],
             ]]],
             'photoImports' => [['newPhotos' => 1]],
         ]], Responses::json($list));

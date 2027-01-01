@@ -65,6 +65,9 @@ Four files are sent at a time. Google Drive takes more than a second for each, s
 of thousands of files takes hours; a later one stores only what is new. The thumbnail of a known photo
 is not made again.
 
+`Photo.original` is the file Google Photos shows of a photo: the edited copy when the latest import had one, or else
+its own. It is the whole file, with where it was taken, so it is for the owner; what others see is made of the large picture.
+
 **The thumbnails** are WebP files in `var/thumbnails`, at most 400 pixels, about 10 KB each. After
 each part they are also packed into one ZIP file in the hub's files (`photos/thumbnails/…`). On a
 new disk `vendor/bin/turnout thumbnails:restore` brings them back.

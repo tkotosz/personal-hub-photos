@@ -47,4 +47,11 @@ interface Originals
      * @throws RuntimeException the store is down
      */
     public function shownOf(string $photoId): ?OriginalRole;
+
+    /**
+     * The file `shownOf()` tells of, among those that are stored. Null when none of the photo's is.
+     *
+     * @throws RuntimeException the store is down
+     */
+    public function shownFileOf(string $photoId): ?Original;
 }

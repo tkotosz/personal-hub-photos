@@ -31,7 +31,7 @@ final readonly class PostgresLargePictures implements LargePictures
 
     public function next(DateTimeImmutable $at): ?WantedPicture
     {
-        // which original is shown is told as in PostgresOriginals::shownOf(), among those that are stored
+        // which original is shown is told as in PostgresOriginals::shownFileOf()
         $row = $this->store->row(
             'UPDATE large_pictures SET begun_at = ? FROM ('
             . 'SELECT l.photo_id, shown.sha256, shown.file_id, shown.path FROM large_pictures l CROSS JOIN LATERAL ('

@@ -68,7 +68,7 @@ final class AdminGraphQLEndpointTest extends TestCase
 
         $answer = self::send(self::query(
             'query($id: ID!) { photo(id: $id) { id link fileName kind takenAt position { latitude longitude } '
-            . 'description people width height durationSeconds camera thumbnail large { id } } }',
+            . 'description people width height durationSeconds camera thumbnail original { id } large { id } } }',
             ['id' => self::ID],
         ), [ShowPhoto::class => $show], $thumbnails);
 
@@ -87,6 +87,7 @@ final class AdminGraphQLEndpointTest extends TestCase
             'durationSeconds' => 12.5,
             'camera' => 'Example One',
             'thumbnail' => base64_encode('webp'),
+            'original' => null,
             'large' => null,
         ]]], Responses::json($answer));
     }
