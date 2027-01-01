@@ -96,8 +96,8 @@ The mutation `makeClips` asks for the clips of up to 50 videos. A clip is a copy
   video's own data is in it: not where or when it was taken, not the camera.
 - **A process of its own makes them,** `clips:run`, one after the other, with ffmpeg on two threads and the lowest priority. So
   they hold up no import and no large picture. A second such process is given nothing while the first one runs.
-- **How long it takes:** a video of 30 seconds in 1080p took about 50 seconds on two cores, HDR with 60 pictures a second 80 to
-  100. In 4K it was up to four times as long as the video.
+- **How long it takes:** a video of 30 seconds in 1080p took 50 to 100 seconds on two cores, HDR with 60 pictures a second about
+  the same. In 4K it was up to four times as long as the video.
 - A video longer than 15 minutes gets none (`TOO_LONG`), nor does a photo. Asking for one is no error.
 - One that fails is tried again five minutes later, and after the third time it is `FAILED`, until it is asked for again. The
   log says why each time. A process that was stopped, files out of reach and a disk without room are no failures: that

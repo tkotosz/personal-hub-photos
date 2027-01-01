@@ -7,6 +7,7 @@ namespace App\Infrastructure\Clips;
 use App\Domain\ClipMaker;
 use App\Domain\NoClip;
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\Exception\ProcessStartFailedException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
@@ -88,6 +89,9 @@ final readonly class CommandClips implements ClipMaker
             $exit = $process->run();
         } catch (ProcessTimedOutException) {
             return new NoClip('it took longer than ' . self::TIMEOUT . ' seconds');
+        } catch (ProcessSignaledException $exception) {
+            // 9 when the container has no memory left
+            return new NoClip("ffmpeg was ended by signal {$exception->getSignal()}");
         } catch (ProcessStartFailedException $exception) {
             throw new RuntimeException("$command[0] could not be started", 0, $exception);
         }

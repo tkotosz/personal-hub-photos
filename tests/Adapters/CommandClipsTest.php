@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 
+use function Safe\chmod;
 use function Safe\file_get_contents;
 use function Safe\file_put_contents;
 use function Safe\json_decode;
@@ -143,6 +144,24 @@ final class CommandClipsTest extends TestCase
             self::assertInstanceOf(NoClip::class, $clip);
             self::assertStringStartsWith('ffmpeg ended with', $clip->why);
         }
+    }
+
+    /** As the system does when a container has no memory left. */
+    public function testAnFfmpegThatIsKilledGivesNone(): void
+    {
+        $tool = "{$this->folder->path}/ffmpeg";
+        file_put_contents($tool, "#!/bin/sh\nkill -9 \$\$\n");
+        chmod($tool, 0o755);
+        $environment = $_ENV;
+        // what a process is started with: Symfony takes $_ENV before getenv()
+        $_ENV['PATH'] = "{$this->folder->path}:" . getenv('PATH');
+        try {
+            $clip = new CommandClips()->make("{$this->folder->path}/show.mp4");
+        } finally {
+            $_ENV = $environment;
+        }
+
+        self::assertEquals(new NoClip('ffmpeg was ended by signal 9'), $clip);
     }
 
     /**
