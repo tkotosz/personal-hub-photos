@@ -40,6 +40,8 @@ final readonly class HubFiles
     }
 
     /**
+     * What it throws names the file by its id: the message is logged, and a name can hold people and places.
+     *
      * @return string|null the copy's path; null when there is no such file
      * @throws RuntimeException the hub's files are out of reach
      */
@@ -53,7 +55,7 @@ final readonly class HubFiles
                 return null;
             }
             if ($status !== 200) {
-                throw new RuntimeException("The hub's files answered $status for $fileName");
+                throw new RuntimeException("The hub's files answered $status for the file $fileId");
             }
             $file = "$this->work/original" . self::ending($fileName);
             $to = fopen($file, 'wb');
@@ -67,7 +69,7 @@ final readonly class HubFiles
 
             return $file;
         } catch (ExceptionInterface $exception) {
-            throw new RuntimeException("$fileName could not be fetched", 0, $exception);
+            throw new RuntimeException("The file $fileId could not be fetched", 0, $exception);
         }
     }
 
