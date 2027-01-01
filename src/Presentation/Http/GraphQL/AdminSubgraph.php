@@ -10,6 +10,9 @@ use App\Application\ListImports\Data\ImportsQuery;
 use App\Application\ListImports\ListImports;
 use App\Application\ListPhotos\Data\PhotosQuery;
 use App\Application\ListPhotos\ListPhotos;
+use App\Application\RequestClips\Data\RequestedVideos;
+use App\Application\RequestClips\Data\VideosToPlay;
+use App\Application\RequestClips\RequestClips;
 use App\Application\RequestLargePictures\Data\PhotosToEnlarge;
 use App\Application\RequestLargePictures\Data\RequestedPhotos;
 use App\Application\RequestLargePictures\RequestLargePictures;
@@ -17,11 +20,16 @@ use App\Application\ShowPhoto\Data\PhotoQuery;
 use App\Application\ShowPhoto\ShowPhoto;
 use App\Application\StartImport\Data\TakeoutToImport;
 use App\Application\StartImport\StartImport;
+use App\Domain\Clip;
+use App\Domain\Clips;
+use App\Domain\ClipState;
 use App\Domain\Import;
 use App\Domain\LargePictures;
 use App\Domain\NoSuchDirectory;
 use App\Domain\NoSuchPhoto;
 use App\Domain\Originals;
+use App\Domain\PhotoKind;
+use App\Domain\Picture;
 use App\Domain\Thumbnails;
 use App\Domain\TooManyPhotos;
 use PersonalHub\Sdk\GraphQL\Connection;
@@ -46,6 +54,7 @@ final class AdminSubgraph
         private readonly Thumbnails $thumbnails,
         private readonly LargePictures $largePictures,
         private readonly Originals $originals,
+        private readonly Clips $clips,
     ) {
     }
 
@@ -61,8 +70,11 @@ final class AdminSubgraph
                 'Photo.thumbnail' => fn (mixed $photo): ?string => $this->thumbnail($photo),
                 'Photo.original' => fn (mixed $photo): ?array => $this->original($photo),
                 'Photo.large' => fn (mixed $photo): ?array => $this->large($photo),
+                'Photo.clip' => fn (mixed $photo): ?array => $this->clip($photo),
+                'Photo.clipState' => fn (mixed $photo): ?string => $this->clipOf($photo)?->state->value,
                 'Mutation.importPhotos' => fn (mixed $root, array $args): array => $this->import($args),
                 'Mutation.makeLargePictures' => fn (mixed $root, array $args): array => $this->enlarge($args),
+                'Mutation.makeClips' => fn (mixed $root, array $args): array => $this->makeClips($args),
             ],
         );
     }
@@ -136,6 +148,26 @@ final class AdminSubgraph
         return $file === null ? null : ['id' => $file];
     }
 
+    /** @return array<string, mixed>|null */
+    private function clip(mixed $photo): ?array
+    {
+        $file = $this->clipOf($photo)?->fileId;
+
+        return $file === null ? null : ['id' => $file];
+    }
+
+    /** Null for a photo. */
+    private function clipOf(mixed $photo): ?Clip
+    {
+        $picture = is_array($photo) ? ($photo[PhotoAnswer::PICTURE] ?? null) : null;
+        $id = is_array($photo) ? ($photo['id'] ?? null) : null;
+        if (!$picture instanceof Picture || $picture->kind !== PhotoKind::Video || !is_string($id)) {
+            return null;
+        }
+
+        return $picture->isForAClip() ? $this->clips->of($id) : new Clip(ClipState::TooLong);
+    }
+
     /**
      * @param array<string, mixed> $args
      * @return list<array<string, mixed>>
@@ -200,34 +232,71 @@ final class AdminSubgraph
      */
     private function enlarge(array $args): array
     {
-        $input = is_array($args['input'] ?? null) ? $args['input'] : [];
-        $ids = is_array($input['photoIds'] ?? null) ? $input['photoIds'] : [];
-        $requested = $this->pipelines->run(
-            RequestLargePictures::class,
-            new PhotosToEnlarge(array_values(array_filter($ids, is_string(...)))),
-        );
-        $refused = static fn (string $code, string $message): array => ['photos' => [], 'userErrors' => [[
-            'path' => ['input', 'photoIds'],
-            'code' => $code,
-            'message' => $message,
-        ]]];
+        $requested = $this->pipelines->run(RequestLargePictures::class, new PhotosToEnlarge(self::photoIds($args)));
 
         return match (true) {
             $requested instanceof RequestedPhotos => [
                 'photos' => array_map(PhotoAnswer::of(...), $requested->photos),
                 'userErrors' => [],
             ],
-            $requested instanceof TooManyPhotos => $refused(
-                'TOO_MANY_PHOTOS',
-                "These are $requested->photos photos; at most $requested->most can be asked for at once.",
-            ),
-            $requested instanceof NoSuchPhoto => $refused('NO_SUCH_PHOTO', "There is no photo $requested->id."),
+            $requested instanceof TooManyPhotos, $requested instanceof NoSuchPhoto => self::refused($requested),
             $requested instanceof BrokenPipe => throw new RuntimeException(
                 'The large pictures could not be asked for',
                 0,
                 $requested->exception,
             ),
         };
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function makeClips(array $args): array
+    {
+        $requested = $this->pipelines->run(RequestClips::class, new VideosToPlay(self::photoIds($args)));
+
+        return match (true) {
+            $requested instanceof RequestedVideos => [
+                'photos' => array_map(PhotoAnswer::of(...), $requested->photos),
+                'userErrors' => [],
+            ],
+            $requested instanceof TooManyPhotos, $requested instanceof NoSuchPhoto => self::refused($requested),
+            $requested instanceof BrokenPipe => throw new RuntimeException(
+                'The clips could not be asked for',
+                0,
+                $requested->exception,
+            ),
+        };
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return list<string>
+     */
+    private static function photoIds(array $args): array
+    {
+        $input = is_array($args['input'] ?? null) ? $args['input'] : [];
+        $ids = is_array($input['photoIds'] ?? null) ? $input['photoIds'] : [];
+
+        return array_values(array_filter($ids, is_string(...)));
+    }
+
+    /** @return array<string, mixed> the payload when nothing was asked for */
+    private static function refused(TooManyPhotos|NoSuchPhoto $error): array
+    {
+        [$code, $message] = $error instanceof TooManyPhotos
+            ? [
+                'TOO_MANY_PHOTOS',
+                "These are $error->photos photos; at most $error->most can be asked for at once.",
+            ]
+            : ['NO_SUCH_PHOTO', "There is no photo $error->id."];
+
+        return ['photos' => [], 'userErrors' => [[
+            'path' => ['input', 'photoIds'],
+            'code' => $code,
+            'message' => $message,
+        ]]];
     }
 
     /**

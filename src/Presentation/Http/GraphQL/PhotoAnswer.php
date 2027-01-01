@@ -8,11 +8,14 @@ use App\Domain\Photo;
 use DateTimeImmutable;
 use DateTimeZone;
 
-/** A photo as the schema's `Photo`; its thumbnail is read only when it is asked for (`AdminSubgraph`). */
+/** A photo as the schema's `Photo`; its thumbnail and its clip are read only when they are asked for (`AdminSubgraph`). */
 final readonly class PhotoAnswer
 {
     /** where the thumbnail's id is kept for its resolver; no field of the schema */
     public const string THUMBNAIL_ID = 'thumbnailId';
+
+    /** what its file says, for the resolvers of its clip; no field of the schema either */
+    public const string PICTURE = 'picture';
 
     /** @return array<string, mixed> */
     public static function of(Photo $photo): array
@@ -33,6 +36,7 @@ final readonly class PhotoAnswer
             'height' => $photo->picture->height,
             'durationSeconds' => $photo->picture->durationSeconds,
             'camera' => $photo->picture->camera,
+            self::PICTURE => $photo->picture,
             self::THUMBNAIL_ID => $photo->picture->thumbnail,
         ];
     }

@@ -28,4 +28,11 @@ final readonly class Picture
     {
         return new self($this->kind, $this->width, $this->height, $this->durationSeconds, $this->camera, $id);
     }
+
+    /** Whether it is a video that can have a clip: one not known to be too long. */
+    #[NoThrow]
+    public function isForAClip(): bool
+    {
+        return $this->kind === PhotoKind::Video && ($this->durationSeconds ?? 0.0) <= Clips::LONGEST;
+    }
 }

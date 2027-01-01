@@ -72,6 +72,33 @@ final class ApplicationTest extends TestCase
         ]], Responses::json($list));
     }
 
+    public function testAClipAskedForIsMadeByItsOwnCommand(): void
+    {
+        $kernel = TestContainer::kernel();
+        $container = $kernel->container();
+        $takeouts = $container->get(InMemoryTakeouts::class);
+        $takeouts->put('photos/imports/a', '1.zip', 'F', 'show.mp4');
+        $json = GoogleJson::of('a', 'show.mp4');
+        $takeouts->put('photos/imports/a', '1.zip', 'F', 'show.mp4.supplemental-metadata.json', $json);
+        $container->get(Pipelines::class)->run(StartImport::class, new TakeoutToImport('photos/imports/a'));
+        $container->get(Importer::class)->run();
+        $video = $container->get(InMemoryPhotos::class)->page(new PhotoFilter(), 1, null)->photos[0];
+
+        $kernel->handle(Requests::json('/graphql/admin', [
+            'query' => 'mutation($ids: [ID!]!) { makeClips(input: {photoIds: $ids}) { userErrors { code } } }',
+            'variables' => ['ids' => [$video->id]],
+        ]));
+        CommandLines::run(Console::standalone($kernel, 'photos', 'test'), ['clips:run', '--once']);
+        $answer = $kernel->handle(Requests::json('/graphql/admin', [
+            'query' => '{ photos { nodes { clip { id } clipState } } }',
+        ]));
+
+        self::assertSame(
+            ['data' => ['photos' => ['nodes' => [['clip' => ['id' => "clip-$video->id"], 'clipState' => 'READY']]]]],
+            Responses::json($answer),
+        );
+    }
+
     public function testALargePictureAskedForIsMadeByTheImporter(): void
     {
         $kernel = TestContainer::kernel();

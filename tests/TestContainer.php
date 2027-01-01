@@ -6,6 +6,9 @@ namespace App\Tests;
 
 use App\Application\CountPhotos\ReadModel\CountedPhotos;
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
+use App\Domain\ClipFiles;
+use App\Domain\ClipMaker;
+use App\Domain\Clips;
 use App\Domain\Imports;
 use App\Domain\LargePictureFiles;
 use App\Domain\LargePictures;
@@ -16,6 +19,8 @@ use App\Domain\Pictures;
 use App\Domain\SamePhotos;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
+use App\Infrastructure\InMemory\InMemoryClipFiles;
+use App\Infrastructure\InMemory\InMemoryClips;
 use App\Infrastructure\InMemory\InMemoryImports;
 use App\Infrastructure\InMemory\InMemoryLargePictureFiles;
 use App\Infrastructure\InMemory\InMemoryLargePictures;
@@ -25,6 +30,7 @@ use App\Infrastructure\InMemory\InMemoryPhotos;
 use App\Infrastructure\InMemory\InMemorySamePhotos;
 use App\Infrastructure\InMemory\InMemoryTakeouts;
 use App\Infrastructure\InMemory\InMemoryThumbnails;
+use App\Infrastructure\InMemory\NamedClips;
 use App\Infrastructure\InMemory\NamedPictures;
 use App\Tests\Support\MovedClock;
 use PDO;
@@ -63,6 +69,9 @@ final class TestContainer
         $imports = new InMemoryImports($photos, $originals);
         $largePictures = new InMemoryLargePictures($originals, $imports);
         $largePictureFiles = new InMemoryLargePictureFiles();
+        $clips = new InMemoryClips($photos, $originals, $imports);
+        $clipFiles = new InMemoryClipFiles();
+        $clipMaker = new NamedClips();
         $takeouts = new InMemoryTakeouts();
         $pictures = new NamedPictures();
         $thumbnails = new InMemoryThumbnails();
@@ -81,9 +90,15 @@ final class TestContainer
             OriginalFiles::class => $originalFiles,
             InMemoryLargePictures::class => $largePictures,
             LargePictures::class => $largePictures,
-            SamePhotos::class => new InMemorySamePhotos($photos, $originals, $imports, $largePictures),
+            SamePhotos::class => new InMemorySamePhotos($photos, $originals, $imports, $largePictures, $clips),
             InMemoryLargePictureFiles::class => $largePictureFiles,
             LargePictureFiles::class => $largePictureFiles,
+            InMemoryClips::class => $clips,
+            Clips::class => $clips,
+            InMemoryClipFiles::class => $clipFiles,
+            ClipFiles::class => $clipFiles,
+            NamedClips::class => $clipMaker,
+            ClipMaker::class => $clipMaker,
             InMemoryTakeouts::class => $takeouts,
             Takeouts::class => $takeouts,
             InMemoryThumbnails::class => $thumbnails,

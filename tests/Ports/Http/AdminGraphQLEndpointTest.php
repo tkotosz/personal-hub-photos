@@ -14,6 +14,9 @@ use App\Application\ListPhotos\Data\PhotosQuery;
 use App\Application\ListPhotos\ListPhotos;
 use App\Application\ListPhotos\ReadModel\PhotoFilter;
 use App\Application\ListPhotos\ReadModel\PhotoPage;
+use App\Application\RequestClips\Data\RequestedVideos;
+use App\Application\RequestClips\Data\VideosToPlay;
+use App\Application\RequestClips\RequestClips;
 use App\Application\RequestLargePictures\Data\PhotosToEnlarge;
 use App\Application\RequestLargePictures\Data\RequestedPhotos;
 use App\Application\RequestLargePictures\RequestLargePictures;
@@ -21,6 +24,9 @@ use App\Application\ShowPhoto\Data\PhotoQuery;
 use App\Application\ShowPhoto\ShowPhoto;
 use App\Application\StartImport\Data\TakeoutToImport;
 use App\Application\StartImport\StartImport;
+use App\Domain\Clip;
+use App\Domain\Clips;
+use App\Domain\ClipState;
 use App\Domain\Import;
 use App\Domain\ImportReport;
 use App\Domain\NoSuchDirectory;
@@ -68,7 +74,8 @@ final class AdminGraphQLEndpointTest extends TestCase
 
         $answer = self::send(self::query(
             'query($id: ID!) { photo(id: $id) { id link fileName kind takenAt position { latitude longitude } '
-            . 'description people width height durationSeconds camera thumbnail original { id } large { id } } }',
+            . 'description people width height durationSeconds camera thumbnail original { id } large { id } '
+            . 'clip { id } clipState } }',
             ['id' => self::ID],
         ), [ShowPhoto::class => $show], $thumbnails);
 
@@ -89,6 +96,8 @@ final class AdminGraphQLEndpointTest extends TestCase
             'thumbnail' => base64_encode('webp'),
             'original' => null,
             'large' => null,
+            'clip' => null,
+            'clipState' => 'NONE',
         ]]], Responses::json($answer));
     }
 
@@ -217,6 +226,67 @@ final class AdminGraphQLEndpointTest extends TestCase
         ]]], Responses::json($answer));
     }
 
+    #[DataProvider('clips')]
+    public function testAClipIsAnsweredWithHowFarItIs(Picture $picture, Clip $clip, ?string $file, ?string $state): void
+    {
+        $clips = self::createStub(Clips::class);
+        $clips->method('of')->willReturn($clip);
+
+        $answer = self::send(
+            self::query('{ photo(id: "x") { clip { id } clipState } }'),
+            [ShowPhoto::class => StandIn::giving(self::photo(null, $picture))],
+            clips: $clips,
+        );
+
+        self::assertSame(['data' => ['photo' => [
+            'clip' => $file === null ? null : ['id' => $file],
+            'clipState' => $state,
+        ]]], Responses::json($answer));
+    }
+
+    /** @return iterable<array{Picture, Clip, ?string, ?string}> */
+    public static function clips(): iterable
+    {
+        $video = new Picture(PhotoKind::Video, durationSeconds: 900.0);
+        $ready = new Clip(ClipState::Ready, self::ID);
+        yield [$video, $ready, self::ID, 'READY'];
+        yield [$video, new Clip(ClipState::Waiting), null, 'WAITING'];
+        yield [$video, new Clip(ClipState::Failed), null, 'FAILED'];
+        yield [new Picture(PhotoKind::Video, durationSeconds: 900.1), $ready, null, 'TOO_LONG'];
+        yield [new Picture(PhotoKind::Video), $ready, self::ID, 'READY'];
+        yield [new Picture(PhotoKind::Photo), $ready, null, null];
+    }
+
+    public function testClipsAreAskedFor(): void
+    {
+        $request = StandIn::giving(new RequestedVideos([self::photo(null)]));
+
+        $answer = self::send(self::query(
+            'mutation($ids: [ID!]!) { makeClips(input: {photoIds: $ids}) '
+            . '{ photos { id clipState } userErrors { code } } }',
+            ['ids' => [self::ID]],
+        ), [RequestClips::class => $request]);
+
+        self::assertEquals(new VideosToPlay([self::ID]), $request->received());
+        self::assertSame(['data' => ['makeClips' => [
+            'photos' => [['id' => self::ID, 'clipState' => 'NONE']],
+            'userErrors' => [],
+        ]]], Responses::json($answer));
+    }
+
+    #[DataProvider('refusedLargePictures')]
+    public function testClipsThatCannotBeAskedForAreAUserError(DomainError $error, string $code): void
+    {
+        $answer = self::send(self::query(
+            'mutation { makeClips(input: {photoIds: ["x"]}) { photos { id } userErrors { path code } } }',
+        ), [RequestClips::class => StandIn::giving($error)]);
+
+        self::assertSame(['data' => ['makeClips' => [
+            'photos' => [],
+            'userErrors' => [['path' => ['input', 'photoIds'], 'code' => $code]],
+        ]]], Responses::json($answer));
+    }
+
     #[DataProvider('refusedLargePictures')]
     public function testLargePicturesThatCannotBeAskedForAreAUserError(DomainError $error, string $code): void
     {
@@ -311,7 +381,7 @@ final class AdminGraphQLEndpointTest extends TestCase
         return Requests::json('/graphql/admin', ['query' => $query, 'variables' => $variables]);
     }
 
-    private static function photo(?string $thumbnail): Photo
+    private static function photo(?string $thumbnail, ?Picture $picture = null): Photo
     {
         $link = PhotoLink::from('https://photos.google.com/photo/a');
 
@@ -323,7 +393,7 @@ final class AdminGraphQLEndpointTest extends TestCase
             Position::from(10.5, -20.25),
             null,
             ['Ada Example'],
-            new Picture(PhotoKind::Video, 1920, 1080, 12.5, 'Example One', $thumbnail),
+            $picture ?? new Picture(PhotoKind::Video, 1920, 1080, 12.5, 'Example One', $thumbnail),
         );
     }
 
@@ -337,11 +407,13 @@ final class AdminGraphQLEndpointTest extends TestCase
         ServerRequestInterface $request,
         array $standIns,
         InMemoryThumbnails $thumbnails = new InMemoryThumbnails(),
+        ?Clips $clips = null,
     ): mixed {
         // the resolvers run the use cases through the container's Pipelines: the stand-ins go there
         $container = TestContainer::create([
             Pipelines::class => static fn (Container $c): Pipelines => new Pipelines($c)->with($standIns),
             Thumbnails::class => $thumbnails,
+            ...($clips === null ? [] : [Clips::class => $clips]),
         ]);
         $endpoint = $container->get(Pipelines::class)->resolve(AdminGraphQLEndpoint::class);
         $answer = $endpoint($request);
