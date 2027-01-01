@@ -22,7 +22,7 @@ when a release needs a new setting, container or event label, which then changes
 - Hub conventions as plain code: `src/Presentation/Http/GraphQL/` (the subgraph, resolvers
   running use cases; expected problems as `userErrors`, a `BrokenPipe` as a GraphQL error),
   `src/Presentation/Http/Operations/` (health, metrics, tool file),
-  `src/Presentation/Cli/` (`db:migrate`, `worker:run`, `imports:run`, `thumbnails:restore`),
+  `src/Presentation/Cli/` (`db:migrate`, `worker:run`, `imports:run`, `clips:run`, `thumbnails:restore`),
   `config/services.php` (database, broker, the hub's files, outbox, logger, the runs kept, the
   spans). The service consumes no events. A change that records an event records it through
   `EventRecorder` inside the change's own transaction (`PostgresImports::finish()`).
@@ -139,6 +139,12 @@ missing: harmless here):
 - The importer also makes the large pictures (`MakeLargePicture`): one a round, before the next part. What waits
   is told by `LargePictures::next()` alone, in one query: a photo that is wanted, whose shown original is stored
   and is not the one its picture was made of. Nothing has to say that a photo changed.
+- Clips (`MakeClip`) are made by `clips:run`, not by the importer: one can take an hour. What waits is told by `Clips::next()`
+  in the same way. A lock in PostgreSQL (kept by the connection, so it ends with the process) says that only one process
+  makes them, because a clip takes longer than the minutes after which a broken off one is given out again.
+- What `CommandClips` gives to ffmpeg works with the version in the image and with the older one of the checks on GitHub
+  (6.1). A video's own data can be in four places: the file's tags, the streams' tags, the chapters, and beside each picture
+  (`sidedata`). None of it may reach a clip.
 - PHP's ZIP reader only warns of a wrong checksum. `FilesTakeouts` checks it: a Takeout with a damaged
   file must not be deleted as if all of it had been read.
 
