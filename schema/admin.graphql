@@ -37,6 +37,11 @@ type Photo {
   "A small picture of it: WebP in Base64, its longer side at most 400 pixels. Null when none could be made."
   thumbnail: String
   """
+  The photo or video itself, as Google Photos shows it: its edited copy, or else the file as it was taken, with all
+  that the file tells. For the owner only: what others see is made of `large`. Null until an import brought it.
+  """
+  original: File
+  """
   A large picture of it: WebP, its longer side at most 1600 pixels, without where it was taken; of a video, a
   moment of it. Null until `makeLargePictures` asked for it and it is made, and when none could be made.
   """

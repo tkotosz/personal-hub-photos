@@ -28,6 +28,8 @@ final class OriginalsTest extends TestCase
     private const string FIRST = '01b00000-0000-7000-8000-000000000001';
     private const string SECOND = '01b00000-0000-7000-8000-000000000002';
     private const string FILE = '01b00000-0000-7000-8000-00000000000f';
+    private const string EDITED = '01b00000-0000-7000-8000-0000000000ed';
+    private const string CLIP = '01b00000-0000-7000-8000-00000000000c';
 
     private static ?PostgresSchema $schema = null;
 
@@ -108,5 +110,40 @@ final class OriginalsTest extends TestCase
         self::assertSame(OriginalRole::Own, $originals->shownOf($photo), 'the edit was taken back');
         $originals->belongs($edited, new PhotoFile($photo, OriginalRole::Edited), self::SECOND);
         self::assertSame(OriginalRole::Edited, $originals->shownOf($photo));
+    }
+
+    /** @param Closure(): array{Originals, Photos} $adapter */
+    #[DataProvider('adapters')]
+    public function testTheFileShownIsTheEditedCopyOnceItIsStored(Closure $adapter): void
+    {
+        [$originals, $photos] = $adapter();
+        $photo = $photos->keep(
+            GoogleJson::metadata('a', 'a.jpg'),
+            self::FIRST,
+            new DateTimeImmutable('2026-12-22T12:00:00Z'),
+        );
+        self::assertNull($originals->shownFileOf('no photo'));
+        self::assertNull($originals->shownFileOf($photo));
+
+        $files = [];
+        foreach ([OriginalRole::Own, OriginalRole::Edited, OriginalRole::Clip] as $role) {
+            $files[$role->value] = hash('sha256', $role->value);
+            $originals->keep($files[$role->value], 3, OriginalPlace::at("a/$role->value"), self::FIRST);
+            $originals->belongs($files[$role->value], new PhotoFile($photo, $role), self::FIRST);
+        }
+        $originals->stored($files['clip'], 'a/clip', self::CLIP);
+        self::assertNull($originals->shownFileOf($photo), 'a clip is not the photo');
+
+        $originals->stored($files['own'], 'a/own', self::FILE);
+        self::assertSame(self::FILE, $originals->shownFileOf($photo)?->fileId);
+
+        $originals->stored($files['edited'], 'a/edited', self::EDITED);
+        self::assertEquals(
+            new Original($files['edited'], 3, OriginalPlace::at('a/edited'), 'a/edited', self::EDITED),
+            $originals->shownFileOf($photo),
+        );
+
+        $originals->belongs($files['own'], new PhotoFile($photo, OriginalRole::Own), self::SECOND);
+        self::assertSame(self::FILE, $originals->shownFileOf($photo)?->fileId, 'the edit was taken back');
     }
 }

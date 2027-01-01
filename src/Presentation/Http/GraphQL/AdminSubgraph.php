@@ -21,6 +21,7 @@ use App\Domain\Import;
 use App\Domain\LargePictures;
 use App\Domain\NoSuchDirectory;
 use App\Domain\NoSuchPhoto;
+use App\Domain\Originals;
 use App\Domain\Thumbnails;
 use App\Domain\TooManyPhotos;
 use PersonalHub\Sdk\GraphQL\Connection;
@@ -44,6 +45,7 @@ final class AdminSubgraph
         private readonly Pipelines $pipelines,
         private readonly Thumbnails $thumbnails,
         private readonly LargePictures $largePictures,
+        private readonly Originals $originals,
     ) {
     }
 
@@ -57,6 +59,7 @@ final class AdminSubgraph
                 'Query.photoMonths' => fn (mixed $root, array $args): array => $this->months($args),
                 'Query.photoImports' => fn (mixed $root, array $args): array => $this->imports($args),
                 'Photo.thumbnail' => fn (mixed $photo): ?string => $this->thumbnail($photo),
+                'Photo.original' => fn (mixed $photo): ?array => $this->original($photo),
                 'Photo.large' => fn (mixed $photo): ?array => $this->large($photo),
                 'Mutation.importPhotos' => fn (mixed $root, array $args): array => $this->import($args),
                 'Mutation.makeLargePictures' => fn (mixed $root, array $args): array => $this->enlarge($args),
@@ -113,6 +116,15 @@ final class AdminSubgraph
         $webp = is_string($id) ? $this->thumbnails->get($id) : null;
 
         return $webp === null ? null : base64_encode($webp);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function original(mixed $photo): ?array
+    {
+        $id = is_array($photo) ? ($photo['id'] ?? null) : null;
+        $file = is_string($id) ? $this->originals->shownFileOf($id)?->fileId : null;
+
+        return $file === null ? null : ['id' => $file];
     }
 
     /** @return array<string, mixed>|null */
