@@ -104,6 +104,25 @@ final class PhotosTest extends TestCase
 
         self::assertNull($photos->get('01b00000-0000-7000-8000-000000000009'));
         self::assertNull($photos->get('no id'));
+        self::assertSame([], $photos->of(['01b00000-0000-7000-8000-000000000009', 'no id']));
+        self::assertSame([], $photos->of([]));
+    }
+
+    /** @param Closure(): (Photos&ListedPhotos&CountedPhotos) $adapter */
+    #[DataProvider('adapters')]
+    public function testManyAreReadAtOnce(Closure $adapter): void
+    {
+        $photos = $adapter();
+        $at = new DateTimeImmutable('2026-12-22T12:00:00Z');
+        $beach = $photos->keep(GoogleJson::metadata('a', 'beach.jpg'), self::IMPORT, $at);
+        $photos->keep(GoogleJson::metadata('b', 'lake.jpg'), self::IMPORT, $at);
+        $pier = $photos->keep(GoogleJson::metadata('c', 'pier.jpg'), self::IMPORT, $at);
+
+        $found = $photos->of([$pier, 'no id', $beach, $pier]);
+
+        self::assertCount(2, $found);
+        self::assertEquals($photos->get($beach), $found[$beach] ?? null);
+        self::assertEquals($photos->get($pier), $found[$pier] ?? null);
     }
 
     /** @param Closure(): (Photos&ListedPhotos&CountedPhotos) $adapter */

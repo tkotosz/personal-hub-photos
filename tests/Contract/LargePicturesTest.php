@@ -102,16 +102,17 @@ final class LargePicturesTest extends TestCase
         [$pictures, $originals, $photos] = $adapter();
         $photo = self::photo($photos, 'beach');
         $wanted = self::original($originals, $photo, 'beach.jpg', 1);
-        self::assertNull($pictures->fileOf($photo));
-        self::assertNull($pictures->fileOf('no id'));
+        self::assertSame([], $pictures->filesOf([$photo]));
+        self::assertSame([], $pictures->filesOf(['no id']));
+        self::assertSame([], $pictures->filesOf([]));
 
         $pictures->want([$photo], self::at('10:00'));
-        self::assertNull($pictures->fileOf($photo));
+        self::assertSame([], $pictures->filesOf([$photo]));
         $pictures->next(self::at('10:00'));
         $pictures->made($wanted, self::PICTURE);
         $pictures->want([$photo], self::at('11:00'));
 
-        self::assertSame(self::PICTURE, $pictures->fileOf($photo));
+        self::assertSame([$photo => self::PICTURE], $pictures->filesOf([$photo]));
         self::assertNull($pictures->next(self::at('12:00')));
     }
 
@@ -125,7 +126,7 @@ final class LargePicturesTest extends TestCase
         $pictures->want([$photo], self::at('10:00'));
         $pictures->next(self::at('10:00'));
         $pictures->failed($wanted, 'its file could not be read');
-        self::assertNull($pictures->fileOf($photo));
+        self::assertSame([], $pictures->filesOf([$photo]));
         self::assertNull($pictures->next(self::at('12:00')));
 
         $pictures->want([$photo], self::at('12:00'));
@@ -152,7 +153,29 @@ final class LargePicturesTest extends TestCase
         $imports->finish($import->id, new ImportReport(0, 0, []), self::at('11:30'));
 
         self::assertEquals($edited, $pictures->next(self::at('11:30')));
-        self::assertSame(self::PICTURE, $pictures->fileOf($photo), 'the old one stays until then');
+        self::assertSame([$photo => self::PICTURE], $pictures->filesOf([$photo]), 'the old one stays until then');
+    }
+
+    /** @param Closure(): array{LargePictures, Originals, Photos, Imports} $adapter */
+    #[DataProvider('adapters')]
+    public function testThePicturesOfManyAreReadAtOnce(Closure $adapter): void
+    {
+        [$pictures, $originals, $photos] = $adapter();
+        [$beach, $lake, $pier] = array_map(
+            static fn (string $name): string => self::photo($photos, $name),
+            ['beach', 'lake', 'pier'],
+        );
+        $pictures->want([$beach, $lake, $pier], self::at('10:00'));
+        $pictures->made(self::original($originals, $beach, 'beach.jpg', 1), self::fileId(3));
+        $pictures->made(self::original($originals, $pier, 'pier.jpg', 2), self::PICTURE);
+
+        $files = $pictures->filesOf([$pier, 'no id', $lake, $beach]);
+
+        ksort($files);
+        $expected = [$beach => self::fileId(3), $pier => self::PICTURE];
+        ksort($expected);
+        self::assertSame($expected, $files);
+        self::assertSame([$pier => self::PICTURE], $pictures->filesOf([$pier]));
     }
 
     private static function photo(Photos $photos, string $name): string

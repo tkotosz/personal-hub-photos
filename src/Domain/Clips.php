@@ -67,9 +67,11 @@ interface Clips
     public function hadNoRoom(WantedClip $wanted, DateTimeImmutable $at): void;
 
     /**
-     * The clip of a video that is not too long for one.
+     * The clips of videos that are not too long for one.
      *
+     * @param list<string> $photoIds
+     * @return array<string, Clip> by the photo's id; without those nobody asked for (`ClipState::None`)
      * @throws RuntimeException the store is down
      */
-    public function of(string $photoId): Clip;
+    public function of(array $photoIds): array;
 }

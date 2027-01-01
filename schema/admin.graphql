@@ -34,7 +34,12 @@ type Photo {
   "How long a video is."
   durationSeconds: Float
   camera: String
-  "A small picture of it: WebP in Base64, its longer side at most 400 pixels. Null when none could be made."
+  """
+  Where its small picture is on the admin host, such as /thumbnails/<id>.webp: WebP, its longer side at most 400 pixels.
+  Another picture has another address, so it can be kept for good. Null when none could be made.
+  """
+  thumbnailPath: String
+  "The same picture in Base64, about 20 to 40 KB each. For lists `thumbnailPath` is the better one."
   thumbnail: String
   """
   The photo or video itself, as Google Photos shows it: its edited copy, or else the file as it was taken, with all
@@ -193,6 +198,8 @@ type Query {
   "The latest taken first."
   photos(first: Int = 20, after: String, filter: PhotoFilterInput): PhotoConnection!
   photo(id: ID!): Photo
+  "At most 200 photos, in the order asked for. Null in place of one that is not there."
+  photosById(ids: [ID!]!): [Photo]!
   "The months that have photos, the latest first."
   photoMonths(filter: PhotoFilterInput): [PhotoMonth!]!
   "Newest first."

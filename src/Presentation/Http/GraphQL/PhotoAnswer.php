@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace App\Presentation\Http\GraphQL;
 
 use App\Domain\Photo;
+use App\Presentation\Http\Thumbnails\ThumbnailEndpoint;
 use DateTimeImmutable;
 use DateTimeZone;
 
-/** A photo as the schema's `Photo`; its thumbnail and its clip are read only when they are asked for (`AdminSubgraph`). */
+/** A photo as the schema's `Photo`; the thumbnail itself and the clip are read only when they are asked for (`AdminSubgraph`). */
 final readonly class PhotoAnswer
 {
     /** where the thumbnail's id is kept for its resolver; no field of the schema */
@@ -36,6 +37,9 @@ final readonly class PhotoAnswer
             'height' => $photo->picture->height,
             'durationSeconds' => $photo->picture->durationSeconds,
             'camera' => $photo->picture->camera,
+            'thumbnailPath' => $photo->picture->thumbnail === null
+                ? null
+                : ThumbnailEndpoint::pathOf($photo->picture->thumbnail),
             self::PICTURE => $photo->picture,
             self::THUMBNAIL_ID => $photo->picture->thumbnail,
         ];

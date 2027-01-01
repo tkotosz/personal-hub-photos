@@ -21,11 +21,15 @@ when a release needs a new setting, container or event label, which then changes
 
 - Hub conventions as plain code: `src/Presentation/Http/GraphQL/` (the subgraph, resolvers
   running use cases; expected problems as `userErrors`, a `BrokenPipe` as a GraphQL error),
-  `src/Presentation/Http/Operations/` (health, metrics, tool file),
+  `src/Presentation/Http/Thumbnails/` (the thumbnails: the only endpoint with a route from outside, which asks for
+  the login; it has no login code), `src/Presentation/Http/Operations/` (health, metrics, tool file),
   `src/Presentation/Cli/` (`db:migrate`, `worker:run`, `imports:run`, `clips:run`, `thumbnails:restore`),
   `config/services.php` (database, broker, the hub's files, outbox, logger, the runs kept, the
   spans). The service consumes no events. A change that records an event records it through
   `EventRecorder` inside the change's own transaction (`PostgresImports::finish()`).
+- What another service asks for many photos at once is read for all of them at once: the photos themselves
+  (`Photos::of()`), and what a resolver adds to each (`ReadTogether`). A new field of `Photo` that needs the store goes
+  through `ReadTogether` too: 200 photos must not be 200 queries.
 - Runs: the runs where a step threw are kept in `var/traces/` (`Traces`: no values, 200 a
   pipeline), a named volume in production (README "Failed runs"); every run and stage is a span
   (`Spans`, the container's `Observer`), nested in the request's span; the kernel's

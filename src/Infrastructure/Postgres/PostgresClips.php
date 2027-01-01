@@ -88,20 +88,24 @@ final readonly class PostgresClips implements Clips
         );
     }
 
-    public function of(string $photoId): Clip
+    public function of(array $photoIds): array
     {
-        $row = Store::isUuid($photoId)
-            ? $this->store->row('SELECT file_id, problem FROM clips WHERE photo_id = ?', [$photoId])
-            : null;
-        $clip = new Row($row ?? []);
-        $fileId = $clip->maybeText('file_id');
+        $clips = [];
+        $rows = $this->store->rows(
+            'SELECT photo_id, file_id, problem FROM clips WHERE photo_id = ANY (CAST(? AS uuid[]))',
+            [Store::uuids($photoIds)],
+        );
+        foreach ($rows as $row) {
+            $clip = new Row($row);
+            $fileId = $clip->maybeText('file_id');
+            $clips[$clip->text('photo_id')] = new Clip(match (true) {
+                $fileId !== null => ClipState::Ready,
+                $clip->maybeText('problem') !== null => ClipState::Failed,
+                default => ClipState::Waiting,
+            }, $fileId);
+        }
 
-        return new Clip(match (true) {
-            $row === null => ClipState::None,
-            $fileId !== null => ClipState::Ready,
-            $clip->maybeText('problem') !== null => ClipState::Failed,
-            default => ClipState::Waiting,
-        }, $fileId);
+        return $clips;
     }
 
     private function end(WantedClip $wanted, ?string $fileId, ?string $problem): void

@@ -6,7 +6,9 @@ namespace App\Tests\Contract;
 
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
 use App\Application\ListPhotos\ReadModel\PhotoFilter;
+use App\Domain\Clip;
 use App\Domain\Clips;
+use App\Domain\ClipState;
 use App\Domain\Imports;
 use App\Domain\LargePictures;
 use App\Domain\OriginalPlace;
@@ -178,8 +180,7 @@ final class SamePhotosTest extends TestCase
 
         $same->join($import, self::now());
 
-        self::assertSame($picture, $largePictures->fileOf($known));
-        self::assertNull($largePictures->fileOf($new));
+        self::assertSame([$known => $picture], $largePictures->filesOf([$known, $new]));
     }
 
     /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
@@ -196,8 +197,7 @@ final class SamePhotosTest extends TestCase
 
         $same->join($import, self::now());
 
-        self::assertSame($clip, $clips->of($known)->fileId);
-        self::assertNull($clips->of($new)->fileId);
+        self::assertEquals([$known => new Clip(ClipState::Ready, $clip)], $clips->of([$known, $new]));
     }
 
     /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */

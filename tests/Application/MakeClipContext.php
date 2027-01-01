@@ -101,7 +101,7 @@ final class MakeClipContext implements Context
     {
         $clips = [];
         foreach ($this->ids() as $link => $id) {
-            $file = $this->clips->of($id)->fileId;
+            $file = ($this->clips->of([$id])[$id] ?? null)?->fileId;
             if ($file !== null) {
                 $clips[] = ['link' => $link, 'made of' => str_replace('clip of ', '', $this->files->clips[$file])];
             }
@@ -148,7 +148,9 @@ final class MakeClipContext implements Context
 
     private function stateOf(string $link): ClipState
     {
-        return $this->clips->of($this->ids()[$link])->state;
+        $id = $this->ids()[$link];
+
+        return ($this->clips->of([$id])[$id] ?? null)->state ?? ClipState::None;
     }
 
     /** @return array<string, string> by the end of the video's link */

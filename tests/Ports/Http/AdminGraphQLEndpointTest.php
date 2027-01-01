@@ -22,6 +22,9 @@ use App\Application\RequestLargePictures\Data\RequestedPhotos;
 use App\Application\RequestLargePictures\RequestLargePictures;
 use App\Application\ShowPhoto\Data\PhotoQuery;
 use App\Application\ShowPhoto\ShowPhoto;
+use App\Application\ShowPhotos\Data\PhotosByIdQuery;
+use App\Application\ShowPhotos\Data\PhotosInOrder;
+use App\Application\ShowPhotos\ShowPhotos;
 use App\Application\StartImport\Data\TakeoutToImport;
 use App\Application\StartImport\StartImport;
 use App\Domain\Clip;
@@ -29,6 +32,7 @@ use App\Domain\Clips;
 use App\Domain\ClipState;
 use App\Domain\Import;
 use App\Domain\ImportReport;
+use App\Domain\LargePictures;
 use App\Domain\NoSuchDirectory;
 use App\Domain\NoSuchPhoto;
 use App\Domain\Photo;
@@ -66,16 +70,18 @@ use function Safe\json_encode;
 final class AdminGraphQLEndpointTest extends TestCase
 {
     private const string ID = '01a27107-56df-7b9b-a174-24084c7e6578';
+    private const string OTHER = '01a27107-56df-7b9b-a174-24084c7e6579';
 
     public function testAPhotoIsAnsweredWithItsThumbnail(): void
     {
         $thumbnails = new InMemoryThumbnails();
-        $show = StandIn::giving(self::photo($thumbnails->keep('webp')));
+        $thumbnail = $thumbnails->keep('webp');
+        $show = StandIn::giving(self::photo($thumbnail));
 
         $answer = self::send(self::query(
             'query($id: ID!) { photo(id: $id) { id link fileName kind takenAt position { latitude longitude } '
-            . 'description people width height durationSeconds camera thumbnail original { id } large { id } '
-            . 'clip { id } clipState } }',
+            . 'description people width height durationSeconds camera thumbnailPath thumbnail '
+            . 'original { id } large { id } clip { id } clipState } }',
             ['id' => self::ID],
         ), [ShowPhoto::class => $show], $thumbnails);
 
@@ -93,6 +99,7 @@ final class AdminGraphQLEndpointTest extends TestCase
             'height' => 1080,
             'durationSeconds' => 12.5,
             'camera' => 'Example One',
+            'thumbnailPath' => "/thumbnails/$thumbnail.webp",
             'thumbnail' => base64_encode('webp'),
             'original' => null,
             'large' => null,
@@ -111,6 +118,40 @@ final class AdminGraphQLEndpointTest extends TestCase
         self::assertSame(['data' => ['photo' => null]], Responses::json($answer));
     }
 
+    public function testPhotosByIdAreAnsweredInOrderTheirPicturesAndClipsReadAtOnce(): void
+    {
+        $show = StandIn::giving(new PhotosInOrder([self::photo(null), null, self::photo(null, id: self::OTHER)]));
+        $clips = self::createMock(Clips::class);
+        $clips->expects(self::once())->method('of')->with([self::ID, self::OTHER])
+            ->willReturn([self::OTHER => new Clip(ClipState::Waiting)]);
+        $largePictures = self::createMock(LargePictures::class);
+        $largePictures->expects(self::once())->method('filesOf')->with([self::ID, self::OTHER])
+            ->willReturn([self::ID => 'large-a']);
+
+        $answer = self::send(self::query(
+            'query($ids: [ID!]!) { photosById(ids: $ids) { id large { id } clip { id } clipState } }',
+            ['ids' => [self::ID, 'x', self::OTHER]],
+        ), [ShowPhotos::class => $show], clips: $clips, largePictures: $largePictures);
+
+        self::assertEquals(new PhotosByIdQuery([self::ID, 'x', self::OTHER]), $show->received());
+        self::assertSame(['data' => ['photosById' => [
+            ['id' => self::ID, 'large' => ['id' => 'large-a'], 'clip' => null, 'clipState' => 'NONE'],
+            null,
+            ['id' => self::OTHER, 'large' => null, 'clip' => null, 'clipState' => 'WAITING'],
+        ]]], Responses::json($answer));
+    }
+
+    public function testTooManyPhotosByIdAreAnErrorThatSaysWhy(): void
+    {
+        $json = Responses::json(self::send(
+            self::query('{ photosById(ids: ["x"]) { id } }'),
+            [ShowPhotos::class => StandIn::giving(new TooManyPhotos(201, 200))],
+        ));
+
+        self::assertIsArray($json);
+        self::assertStringContainsString('at most 200', json_encode($json['errors'] ?? null));
+    }
+
     public function testTheFilterIsTheQueryAndAPageIsAConnection(): void
     {
         $list = StandIn::giving(new PhotoPage([self::photo(null)], true, 7));
@@ -118,7 +159,8 @@ final class AdminGraphQLEndpointTest extends TestCase
         $answer = self::send(self::query(
             'query($f: PhotoFilterInput) { photos(first: 1, after: "'
             . base64_encode('01a27108-0000-7000-8000-000000000000')
-            . '", filter: $f) { nodes { fileName thumbnail } pageInfo { hasNextPage endCursor } totalCount } }',
+            . '", filter: $f) { nodes { fileName thumbnailPath thumbnail } '
+            . 'pageInfo { hasNextPage endCursor } totalCount } }',
             ['f' => [
                 'from' => '2026-07-01T00:00:00.000Z',
                 'to' => '2026-08-01',
@@ -139,7 +181,7 @@ final class AdminGraphQLEndpointTest extends TestCase
             PhotoKind::Video,
         ), 1, '01a27108-0000-7000-8000-000000000000'), $list->received());
         self::assertSame(['data' => ['photos' => [
-            'nodes' => [['fileName' => 'show.mp4', 'thumbnail' => null]],
+            'nodes' => [['fileName' => 'show.mp4', 'thumbnailPath' => null, 'thumbnail' => null]],
             'pageInfo' => ['hasNextPage' => true, 'endCursor' => base64_encode(self::ID)],
             'totalCount' => 7,
         ]]], Responses::json($answer));
@@ -230,7 +272,7 @@ final class AdminGraphQLEndpointTest extends TestCase
     public function testAClipIsAnsweredWithHowFarItIs(Picture $picture, Clip $clip, ?string $file, ?string $state): void
     {
         $clips = self::createStub(Clips::class);
-        $clips->method('of')->willReturn($clip);
+        $clips->method('of')->willReturn([self::ID => $clip]);
 
         $answer = self::send(
             self::query('{ photo(id: "x") { clip { id } clipState } }'),
@@ -381,12 +423,13 @@ final class AdminGraphQLEndpointTest extends TestCase
         return Requests::json('/graphql/admin', ['query' => $query, 'variables' => $variables]);
     }
 
-    private static function photo(?string $thumbnail, ?Picture $picture = null): Photo
+    /** @param non-empty-string $id */
+    private static function photo(?string $thumbnail, ?Picture $picture = null, string $id = self::ID): Photo
     {
         $link = PhotoLink::from('https://photos.google.com/photo/a');
 
         return new Photo(
-            self::ID,
+            $id,
             $link instanceof PhotoLink ? $link : throw new LogicException($link->why),
             'show.mp4',
             self::at(),
@@ -408,12 +451,14 @@ final class AdminGraphQLEndpointTest extends TestCase
         array $standIns,
         InMemoryThumbnails $thumbnails = new InMemoryThumbnails(),
         ?Clips $clips = null,
+        ?LargePictures $largePictures = null,
     ): mixed {
         // the resolvers run the use cases through the container's Pipelines: the stand-ins go there
         $container = TestContainer::create([
             Pipelines::class => static fn (Container $c): Pipelines => new Pipelines($c)->with($standIns),
             Thumbnails::class => $thumbnails,
             ...($clips === null ? [] : [Clips::class => $clips]),
+            ...($largePictures === null ? [] : [LargePictures::class => $largePictures]),
         ]);
         $endpoint = $container->get(Pipelines::class)->resolve(AdminGraphQLEndpoint::class);
         $answer = $endpoint($request);
