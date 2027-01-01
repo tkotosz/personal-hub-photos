@@ -6,6 +6,7 @@ namespace App\Tests\Contract;
 
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
 use App\Application\ListPhotos\ReadModel\PhotoFilter;
+use App\Domain\Clips;
 use App\Domain\Imports;
 use App\Domain\LargePictures;
 use App\Domain\OriginalPlace;
@@ -19,12 +20,15 @@ use App\Domain\Picture;
 use App\Domain\Position;
 use App\Domain\SamePhotos;
 use App\Domain\TakeoutPart;
+use App\Domain\WantedClip;
 use App\Domain\WantedPicture;
+use App\Infrastructure\InMemory\InMemoryClips;
 use App\Infrastructure\InMemory\InMemoryImports;
 use App\Infrastructure\InMemory\InMemoryLargePictures;
 use App\Infrastructure\InMemory\InMemoryOriginals;
 use App\Infrastructure\InMemory\InMemoryPhotos;
 use App\Infrastructure\InMemory\InMemorySamePhotos;
+use App\Infrastructure\Postgres\PostgresClips;
 use App\Infrastructure\Postgres\PostgresImports;
 use App\Infrastructure\Postgres\PostgresLargePictures;
 use App\Infrastructure\Postgres\PostgresOriginals;
@@ -47,7 +51,7 @@ final class SamePhotosTest extends TestCase
 
     private static ?PostgresSchema $schema = null;
 
-    /** @return iterable<string, array{Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures}}> */
+    /** @return iterable<string, array{Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips}}> */
     public static function adapters(): iterable
     {
         yield 'in memory' => [static function (): array {
@@ -56,13 +60,15 @@ final class SamePhotosTest extends TestCase
             $imports = new InMemoryImports($photos, $originals);
 
             $largePictures = new InMemoryLargePictures($originals, $imports);
+            $clips = new InMemoryClips($photos, $originals, $imports);
 
             return [
-                new InMemorySamePhotos($photos, $originals, $imports, $largePictures),
+                new InMemorySamePhotos($photos, $originals, $imports, $largePictures, $clips),
                 $photos,
                 $originals,
                 $imports,
                 $largePictures,
+                $clips,
             ];
         }];
         yield 'PostgreSQL' => [static function (): array {
@@ -76,6 +82,7 @@ final class SamePhotosTest extends TestCase
                 new PostgresOriginals($store),
                 new PostgresImports($store, $events),
                 new PostgresLargePictures($store),
+                new PostgresClips($store),
             ];
         }];
     }
@@ -86,7 +93,7 @@ final class SamePhotosTest extends TestCase
         self::$schema = null;
     }
 
-    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures} $adapter */
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
     #[DataProvider('adapters')]
     public function testAPhotoAddedLaterGivesItsFilesAndItsPictureToTheKnownOne(Closure $adapter): void
     {
@@ -113,7 +120,7 @@ final class SamePhotosTest extends TestCase
         self::assertSame(0, $same->join($import, self::now()), 'done twice it changes nothing');
     }
 
-    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures} $adapter */
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
     #[DataProvider('adapters')]
     public function testAPhotoAddedEarlierGivesItsLinkAndWhatGoogleSaysOfIt(Closure $adapter): void
     {
@@ -137,7 +144,7 @@ final class SamePhotosTest extends TestCase
         self::assertSame($known, $again, 'it is known by its new link');
     }
 
-    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures} $adapter */
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
     #[DataProvider('adapters')]
     public function testAJoinedPhotoIsKnownByBothLinksAndTheOtherOneChangesNothing(Closure $adapter): void
     {
@@ -157,7 +164,7 @@ final class SamePhotosTest extends TestCase
         self::assertSame('library', $photos->get($known)->description);
     }
 
-    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures} $adapter */
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
     #[DataProvider('adapters')]
     public function testALargePictureOfTheNewPhotoIsTheKnownOnes(Closure $adapter): void
     {
@@ -175,7 +182,25 @@ final class SamePhotosTest extends TestCase
         self::assertNull($largePictures->fileOf($new));
     }
 
-    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures} $adapter */
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
+    #[DataProvider('adapters')]
+    public function testAClipOfTheNewVideoIsTheKnownOnes(Closure $adapter): void
+    {
+        [$same, $photos, $originals, $imports, , $clips] = $adapter();
+        $known = self::photo($photos, $originals, self::FIRST, 'library', '2026-07-10 10:01', 'sand');
+        $import = $imports->start('album', [new TakeoutPart('album/1.zip', 1)], false, self::now())->id;
+        $new = self::photo($photos, $originals, $import, 'album', '2026-07-20 18:00', 'sand');
+        $clips->want([$new], self::now());
+        $clip = '01b00000-0000-7000-8000-0000000000aa';
+        $clips->made(new WantedClip($new, hash('sha256', 'sand'), $clip, 'sand.mp4', 1), $clip);
+
+        $same->join($import, self::now());
+
+        self::assertSame($clip, $clips->of($known)->fileId);
+        self::assertNull($clips->of($new)->fileId);
+    }
+
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
     #[DataProvider('adapters')]
     public function testANameWithTheByteZeroIsNoObstacle(Closure $adapter): void
     {
@@ -187,7 +212,7 @@ final class SamePhotosTest extends TestCase
         self::assertSame(1, $same->join($import, self::now()));
     }
 
-    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures} $adapter */
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
     #[DataProvider('adapters')]
     public function testOnlyANewPhotoWithTheFileAndTheMomentOfAKnownOneIsJoined(Closure $adapter): void
     {
@@ -206,7 +231,7 @@ final class SamePhotosTest extends TestCase
         self::assertSame(6, $photos->page(new PhotoFilter(), 10, null)->totalCount);
     }
 
-    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures} $adapter */
+    /** @param Closure(): array{SamePhotos, Photos&ListedPhotos, Originals, Imports, LargePictures, Clips} $adapter */
     #[DataProvider('adapters')]
     public function testOnePhotoOfTwoAlbumsIsJoinedToTheFirstOfTheKnownOnes(Closure $adapter): void
     {

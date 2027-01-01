@@ -31,17 +31,13 @@ final readonly class PostgresLargePictures implements LargePictures
 
     public function next(DateTimeImmutable $at): ?WantedPicture
     {
-        // which original is shown is told as in PostgresOriginals::shownFileOf()
         $row = $this->store->row(
             'UPDATE large_pictures SET begun_at = ? FROM ('
-            . 'SELECT l.photo_id, shown.sha256, shown.file_id, shown.path FROM large_pictures l CROSS JOIN LATERAL ('
-            . 'SELECT o.sha256, o.file_id, o.path '
-            . 'FROM photo_originals po JOIN originals o ON o.sha256 = po.sha256 '
-            . "WHERE po.photo_id = l.photo_id AND po.role <> 'clip' AND o.file_id IS NOT NULL "
-            . "ORDER BY po.last_import_id DESC, (po.role = 'edited') DESC, o.sha256 LIMIT 1) shown "
-            . 'WHERE (l.begun_at IS NULL OR l.begun_at <= ?) AND (l.sha256 IS NULL OR (l.sha256 <> shown.sha256 '
+            . 'SELECT w.photo_id, shown.sha256, shown.file_id, shown.path FROM large_pictures w '
+            . ShownOriginal::JOIN
+            . 'WHERE (w.begun_at IS NULL OR w.begun_at <= ?) AND (w.sha256 IS NULL OR (w.sha256 <> shown.sha256 '
             . 'AND NOT EXISTS (SELECT 1 FROM imports WHERE finished_at IS NULL))) '
-            . 'ORDER BY l.asked_at, l.photo_id LIMIT 1) wanted '
+            . 'ORDER BY w.asked_at, w.photo_id LIMIT 1) wanted '
             . 'WHERE large_pictures.photo_id = wanted.photo_id '
             . 'RETURNING wanted.photo_id, wanted.sha256, wanted.file_id, wanted.path',
             [Store::time($at), Store::time($at->modify('-' . self::WAIT . ' minutes'))],

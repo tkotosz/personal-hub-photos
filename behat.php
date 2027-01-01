@@ -6,8 +6,10 @@ use App\Tests\Application\ContinueImportContext;
 use App\Tests\Application\CountPhotosContext;
 use App\Tests\Application\ListImportsContext;
 use App\Tests\Application\ListPhotosContext;
+use App\Tests\Application\MakeClipContext;
 use App\Tests\Application\MakeLargePictureContext;
 use App\Tests\Application\PhotosContext;
+use App\Tests\Application\RequestClipsContext;
 use App\Tests\Application\RequestLargePicturesContext;
 use App\Tests\Application\RestoreThumbnailsContext;
 use App\Tests\Application\ShowPhotoContext;
@@ -40,6 +42,8 @@ return new Config()->withProfile(
             RestoreThumbnailsContext::class,
             RequestLargePicturesContext::class,
             MakeLargePictureContext::class,
+            RequestClipsContext::class,
+            MakeClipContext::class,
         ),
     ),
 );

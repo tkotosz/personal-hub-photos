@@ -56,11 +56,13 @@ final readonly class PostgresSamePhotos implements SamePhotos
             [$known, $new],
         );
         // one that was made stays; a wanted one is made for the known photo
-        $this->store->rows(
-            'UPDATE large_pictures SET photo_id = ? WHERE photo_id = ? '
-            . 'AND NOT EXISTS (SELECT 1 FROM large_pictures WHERE photo_id = ?)',
-            [$known, $new, $known],
-        );
+        foreach (['large_pictures', 'clips'] as $table) {
+            $this->store->rows(
+                "UPDATE $table SET photo_id = ? WHERE photo_id = ? "
+                . "AND NOT EXISTS (SELECT 1 FROM $table WHERE photo_id = ?)",
+                [$known, $new, $known],
+            );
+        }
         $links = new Row($this->store->row(
             'SELECT k.link AS known, n.link AS new, coalesce(n.added_at < k.added_at, FALSE) AS is_new_first '
             . 'FROM photos k, photos n WHERE k.id = ? AND n.id = ?',

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 use App\Application\CountPhotos\ReadModel\CountedPhotos;
 use App\Application\ListPhotos\ReadModel\ListedPhotos;
+use App\Domain\ClipFiles;
+use App\Domain\ClipMaker;
+use App\Domain\Clips;
 use App\Domain\Imports;
 use App\Domain\LargePictureFiles;
 use App\Domain\LargePictures;
@@ -14,12 +17,16 @@ use App\Domain\Pictures;
 use App\Domain\SamePhotos;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
+use App\Infrastructure\Clips\CommandClips;
+use App\Infrastructure\Clips\ServiceClipFiles;
 use App\Infrastructure\Events\CorrelationIdExtension;
+use App\Infrastructure\HubFiles;
 use App\Infrastructure\Originals\ServiceOriginalFiles;
 use App\Infrastructure\Pictures\CommandPictures;
 use App\Infrastructure\Pictures\ServiceLargePictureFiles;
 use App\Infrastructure\Pictures\VolumeThumbnails;
 use App\Infrastructure\Postgres\Connection;
+use App\Infrastructure\Postgres\PostgresClips;
 use App\Infrastructure\Postgres\PostgresImports;
 use App\Infrastructure\Postgres\PostgresLargePictures;
 use App\Infrastructure\Postgres\PostgresOriginals;
@@ -68,6 +75,15 @@ use Turnout\Trace\Traces;
 $required = static fn (Container $c, string $name): string => $c->get(Environment::class)->variable($name)
     ?? throw new LogicException("$name is not set (README, \"The image\")");
 
+// the originals that large pictures and clips are made of, each in a work folder of its own: a video can have
+// gigabytes (`buffer`, `timeout`: as for the Takeouts)
+$hubFiles = static fn (Container $c, string $folder): HubFiles => new HubFiles(
+    new RetryableHttpClient(HttpClient::create(['buffer' => false, 'timeout' => 1800])),
+    $required($c, 'FILES_URL'),
+    $required($c, 'SERVICE_TOKEN'),
+    dirname(__DIR__) . "/var/work/$folder",
+);
+
 return [
     // the service over HTTP, the middleware every request goes through first, its console commands
     Application::class => Api::class,
@@ -87,6 +103,7 @@ return [
     Imports::class => PostgresImports::class,
     Originals::class => PostgresOriginals::class,
     LargePictures::class => PostgresLargePictures::class,
+    Clips::class => PostgresClips::class,
     SamePhotos::class => PostgresSamePhotos::class,
 
     // the Takeouts, in the service's own folder of the hub's files (photos/). A part has gigabytes:
@@ -111,14 +128,12 @@ return [
         dirname(__DIR__) . '/var/work/originals',
     ),
 
-    // the large pictures there, and the originals they are made of: a video can have gigabytes (`buffer`,
-    // `timeout`: as for the Takeouts)
+    // the large pictures and the clips there
     LargePictureFiles::class => static fn (Container $c): LargePictureFiles => new ServiceLargePictureFiles(
-        new RetryableHttpClient(HttpClient::create(['buffer' => false, 'timeout' => 1800])),
-        $required($c, 'FILES_URL'),
-        $required($c, 'SERVICE_TOKEN'),
-        dirname(__DIR__) . '/var/work/large',
+        $hubFiles($c, 'large'),
     ),
+    ClipFiles::class => static fn (Container $c): ClipFiles => new ServiceClipFiles($hubFiles($c, 'clips')),
+    ClipMaker::class => CommandClips::class,
 
     // the photo and video files read by vips and ffmpeg; the thumbnails in a folder (a volume on the hub)
     Pictures::class => CommandPictures::class,

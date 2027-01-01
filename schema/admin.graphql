@@ -46,6 +46,26 @@ type Photo {
   moment of it. Null until `makeLargePictures` asked for it and it is made, and when none could be made.
   """
   large: File
+  """
+  A copy of a video that every browser plays: MP4 with H.264 and AAC, its longer side at most 1920 pixels, in
+  ordinary colors, without where and when it was taken. Null for a photo, and until `clipState` is READY.
+  """
+  clip: File
+  "Null for a photo."
+  clipState: ClipState
+}
+
+"How far the clip of a video is (`Photo.clip`)."
+enum ClipState {
+  "Nobody asked for it (`makeClips`)."
+  NONE
+  "It is being made, or will be. One whose file is not in the hub's files yet waits until an import brought it."
+  WAITING
+  "None could be made. Asked for again, it is tried again."
+  FAILED
+  READY
+  "The video is longer than 15 minutes: it gets none."
+  TOO_LONG
 }
 
 "A file in the hub's files, which knows the rest of it."
@@ -124,6 +144,12 @@ type LargePicturesPayload {
   userErrors: [UserError!]!
 }
 
+type ClipsPayload {
+  "What was asked for, photos and too long videos included. Empty when there is a user error: then nothing was asked for."
+  photos: [Photo!]!
+  userErrors: [UserError!]!
+}
+
 "Photos taken at most so far from a point."
 input PhotosNearInput {
   latitude: Float!
@@ -158,6 +184,11 @@ input MakeLargePicturesInput {
   photoIds: [ID!]!
 }
 
+input MakeClipsInput {
+  "At most 50."
+  photoIds: [ID!]!
+}
+
 type Query {
   "The latest taken first."
   photos(first: Int = 20, after: String, filter: PhotoFilterInput): PhotoConnection!
@@ -177,4 +208,10 @@ type Mutation {
   picture keeps it; one no picture could be made of is tried again.
   """
   makeLargePictures(input: MakeLargePicturesInput!): LargePicturesPayload!
+  """
+  Asks for the clips of videos (`Photo.clip`). They are made in the background, one after the other, each in about the
+  time it plays or a few times that. One that has a clip keeps it; one none could be made of is tried again. Photos
+  and videos longer than 15 minutes get none, and are no error.
+  """
+  makeClips(input: MakeClipsInput!): ClipsPayload!
 }

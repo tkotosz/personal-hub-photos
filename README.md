@@ -3,14 +3,14 @@
 A [personal-hub](https://github.com/tkotosz/personal-hub) service: the owner's photos and videos in
 Google Photos. For each one it knows when and where it was taken, who is on it, its size and camera,
 the link that opens it in Google Photos, and a small thumbnail, and it keeps its file as it came in the
-hub's files. It makes a large picture of those it is asked for.
+hub's files. It makes a large picture of those it is asked for, and of a video a clip that plays in every browser.
 
 It is built with the [Turnout](https://turnout.readthedocs.io/) framework and meets the platform's
 service contract (personal-hub `docs/architecture.md`, section 7).
 
 - **Admin GraphQL** at `/graphql/admin`: a Federation v2 subgraph (`schema/admin.graphql`): photos by
   time, place, person, text and kind; how many each month has; the imports; starting an import; asking for
-  large pictures.
+  large pictures and for clips.
 - **Tools** at `/mcp-tools/admin.graphql`: `photos_find`, `photos_get`, `photos_imports`,
   `photos_import`.
 - **Events** as CloudEvents: `photos.import.finished` and `photos.notification.requested` at the end
@@ -86,6 +86,29 @@ moment of it. Nothing of the file's own data is in it: not where it was taken, n
 - A photo no picture can be made of is logged with the reason, and tried again only when it is asked for again.
 - One that was broken off, or whose files were out of reach, is tried again ten minutes later.
 
+## Clips
+
+The mutation `makeClips` asks for the clips of up to 50 videos. A clip is a copy of a video that every browser plays:
+`photos/clips/<photo's id>.mp4` in the hub's files. `Photo.clip` is the file once it is made, `Photo.clipState` how far it is.
+
+- **What it is:** MP4 with H.264 (8 bit) and AAC, its longer side at most 1920 pixels and never larger than the video, at most
+  30 pictures a second, upright, HDR turned into ordinary colors, its start at the front of the file. Nothing of the
+  video's own data is in it: not where or when it was taken, not the camera.
+- **A process of its own makes them,** `clips:run`, one after the other, with ffmpeg on two threads and the lowest priority. So
+  they hold up no import and no large picture. A second such process is given nothing while the first one runs.
+- **How long it takes:** a video of 30 seconds in 1080p took 50 to 100 seconds on two cores, HDR with 60 pictures a second about
+  the same. In 4K it was up to four times as long as the video.
+- A video longer than 15 minutes gets none (`TOO_LONG`), nor does a photo. Asking for one is no error.
+- One that fails is tried again five minutes later, and after the third time it is `FAILED`, until it is asked for again. The
+  log says why each time. A clip the hub's files don't take (the owner's Drive is full) is such a failure: the work was done. A
+  process that was stopped and files out of reach before it began are none: that clip is made from its start later,
+  after those not tried yet.
+- As with the large pictures, a video without its file waits for the import that brings it, and one that shows another
+  file after an import gets a new clip.
+- On the disk it needs twice the video's size and 2 GB that stay free. With less it does not begin: the log says so as a
+  warning, the other clips go on, and it is looked at again an hour later, as often as it takes. Until then it is `WAITING`.
+- Its sound is that of the first track ffmpeg can read, as some phones add one in a format of their own; without any it is silent.
+
 ## Working on it
 
 ```sh
@@ -119,12 +142,13 @@ made by the tests.
 | `vendor/bin/turnout db:migrate` | Once before each new version starts |
 | `vendor/bin/turnout worker:run` | Always running: sends the events |
 | `vendor/bin/turnout imports:run` | Always running, once: reads the Takeouts and makes the large pictures asked for |
+| `vendor/bin/turnout clips:run` | Always running, once: makes the clips asked for. It may use two cores and needs up to 1.5 GB of memory |
 | `vendor/bin/turnout thumbnails:restore` | By hand, after the thumbnails' volume was lost |
 
 | It writes to | What is there |
 |---|---|
 | `/app/var/thumbnails` | The thumbnails: the importer writes them, the HTTP server reads them. A volume. |
-| `/app/var/work` | The part being read, up to the size of the largest part (the size the export was asked for in), the files on their way, and the original a large picture is made of. On a disk, not in memory. |
+| `/app/var/work` | The part being read, up to the size of the largest part (the size the export was asked for in), the files on their way, the original a large picture is made of, and a video with its clip. The importer and `clips:run` can share it. On a disk, not in memory. |
 | `/app/var/traces` | The failed runs (below). A volume. |
 | `/tmp` | Small temporary files |
 

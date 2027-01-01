@@ -15,6 +15,7 @@ final readonly class InMemorySamePhotos implements SamePhotos
         private InMemoryOriginals $originals,
         private InMemoryImports $imports,
         private InMemoryLargePictures $largePictures,
+        private InMemoryClips $clips,
     ) {
     }
 
@@ -32,6 +33,7 @@ final readonly class InMemorySamePhotos implements SamePhotos
                 $this->imports->join($known, $id);
                 $this->originals->join($known, $id);
                 $this->largePictures->join($known, $id);
+                $this->clips->join($known, $id);
                 $this->photos->join($known, $id, $importId);
                 ++$joined;
             }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Adapters;
 
 use App\Domain\WantedPicture;
+use App\Infrastructure\HubFiles;
 use App\Infrastructure\Pictures\ServiceLargePictureFiles;
 use App\Tests\Support\FilesServer;
 use App\Tests\Support\Folder;
@@ -29,12 +30,12 @@ final class ServiceLargePictureFilesTest extends TestCase
     {
         $this->folder = new Folder();
         $this->server = FilesServer::start("{$this->folder->path}/server");
-        $this->files = new ServiceLargePictureFiles(
+        $this->files = new ServiceLargePictureFiles(new HubFiles(
             HttpClient::create(['buffer' => false, 'timeout' => 10]),
             $this->server->url,
             'photos.token',
             "{$this->folder->path}/work/large",
-        );
+        ));
     }
 
     protected function tearDown(): void
@@ -76,6 +77,27 @@ final class ServiceLargePictureFilesTest extends TestCase
         $this->expectException(RuntimeException::class);
 
         $this->files->fetch($this->wanted('ends early', 'beach.jpg'));
+    }
+
+    /** What is thrown is logged, and the log leaves the hub: a name can hold people and places. */
+    public function testWhatIsThrownDoesNotNameTheFile(): void
+    {
+        $early = $this->wanted('ends early', 'Anna at the lake.jpg');
+        $stranger = new ServiceLargePictureFiles(new HubFiles(
+            HttpClient::create(['buffer' => false]),
+            $this->server->url,
+            'no.token',
+            "{$this->folder->path}/work/large",
+        ));
+        foreach (['ends early' => $this->files, 'answered 401' => $stranger] as $what => $files) {
+            try {
+                $files->fetch($early);
+                self::fail("$what was fetched");
+            } catch (RuntimeException $exception) {
+                self::assertStringNotContainsString('Anna', $exception->getMessage());
+                self::assertStringContainsString($early->fileId, $exception->getMessage());
+            }
+        }
     }
 
     public function testAPictureThatDoesNotArriveWholeOrAtAllThrows(): void
