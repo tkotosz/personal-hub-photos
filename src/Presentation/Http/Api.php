@@ -8,6 +8,7 @@ use App\Presentation\Http\GraphQL\AdminGraphQLEndpoint;
 use App\Presentation\Http\Operations\HealthEndpoint;
 use App\Presentation\Http\Operations\McpToolsEndpoint;
 use App\Presentation\Http\Operations\MetricsEndpoint;
+use App\Presentation\Http\Thumbnails\ThumbnailEndpoint;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Turnout\Application;
@@ -16,9 +17,9 @@ use Turnout\Http\ServerError;
 use Turnout\Pipeline\Pipeline;
 
 /**
- * The service over HTTP, on the platform's network only (the gateways reach it; no route from
- * outside): its GraphQL subgraph, its tool file, and the contract's operations endpoints; then a
- * request no route takes (404), and an exception (500).
+ * The service over HTTP, on the platform's network only (the gateways reach it): its GraphQL
+ * subgraph, the thumbnails, its tool file, and the contract's operations endpoints; then a
+ * request no route takes (404), and an exception (500). Only the thumbnails have a route from outside.
  */
 final readonly class Api implements Application
 {
@@ -28,6 +29,7 @@ final readonly class Api implements Application
         return Pipeline::for(ServerRequestInterface::class, 'photos')
             ->pipe(Pipeline::choose(
                 AdminGraphQLEndpoint::class,
+                ThumbnailEndpoint::class,
                 McpToolsEndpoint::class,
                 HealthEndpoint::class,
                 MetricsEndpoint::class,

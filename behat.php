@@ -13,6 +13,7 @@ use App\Tests\Application\RequestClipsContext;
 use App\Tests\Application\RequestLargePicturesContext;
 use App\Tests\Application\RestoreThumbnailsContext;
 use App\Tests\Application\ShowPhotoContext;
+use App\Tests\Application\ShowPhotosContext;
 use App\Tests\Application\StartImportContext;
 use App\Tests\Application\TakeoutsContext;
 use App\Tests\TestContainer;
@@ -37,6 +38,7 @@ return new Config()->withProfile(
             ContinueImportContext::class,
             ListPhotosContext::class,
             ShowPhotoContext::class,
+            ShowPhotosContext::class,
             CountPhotosContext::class,
             ListImportsContext::class,
             RestoreThumbnailsContext::class,

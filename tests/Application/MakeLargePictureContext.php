@@ -119,7 +119,7 @@ final class MakeLargePictureContext implements Context
     {
         $pictures = [];
         foreach ($this->ids() as $link => $id) {
-            $file = $this->pictures->fileOf($id);
+            $file = $this->pictures->filesOf([$id])[$id] ?? null;
             if ($file !== null) {
                 $picture = $this->files->get($file) ?? 'a lost picture';
                 $pictures[] = ['link' => $link, 'made of' => str_replace('large picture of ', '', $picture)];

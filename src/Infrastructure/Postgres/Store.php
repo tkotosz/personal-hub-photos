@@ -80,6 +80,16 @@ final readonly class Store
         return preg_match('/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i', $id) === 1;
     }
 
+    /**
+     * Ids as the one parameter of `id = ANY (CAST(? AS uuid[]))`.
+     *
+     * @param list<string> $ids what is no UUID is left out: nothing has such an id
+     */
+    public static function uuids(array $ids): string
+    {
+        return '{' . implode(',', array_filter($ids, self::isUuid(...))) . '}';
+    }
+
     public static function time(DateTimeImmutable $time): string
     {
         return $time->setTimezone(new DateTimeZone('UTC'))->format(self::TIME);

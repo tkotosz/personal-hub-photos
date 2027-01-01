@@ -7,6 +7,7 @@ namespace App\Tests\Application;
 use App\Application\RequestClips\Data\RequestedVideos;
 use App\Application\RequestClips\Data\VideosToPlay;
 use App\Application\RequestClips\RequestClips;
+use App\Domain\Clip;
 use App\Domain\ClipState;
 use App\Domain\NoSuchPhoto;
 use App\Domain\Photo;
@@ -67,10 +68,10 @@ final class RequestClipsContext implements Context
     #[Then('clips of :links are wanted')]
     public function clipsAreWanted(string $links): void
     {
-        $wanted = array_filter(
-            $this->known->ids,
-            fn (string $id): bool => $this->clips->of($id)->state === ClipState::Waiting,
-        );
+        $wanted = array_intersect($this->known->ids, array_keys(array_filter(
+            $this->clips->of(array_values($this->known->ids)),
+            static fn (Clip $clip): bool => $clip->state === ClipState::Waiting,
+        )));
         Assert::same(implode(', ', array_keys($wanted)), $links);
     }
 

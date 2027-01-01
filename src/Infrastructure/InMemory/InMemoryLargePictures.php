@@ -77,8 +77,11 @@ final class InMemoryLargePictures implements LargePictures
         ];
     }
 
-    public function fileOf(string $photoId): ?string
+    public function filesOf(array $photoIds): array
     {
-        return $this->pictures[$photoId]['fileId'] ?? null;
+        return array_filter(array_map(
+            static fn (array $picture): ?string => $picture['fileId'],
+            array_intersect_key($this->pictures, array_flip($photoIds)),
+        ), is_string(...));
     }
 }

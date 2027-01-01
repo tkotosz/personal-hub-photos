@@ -115,6 +115,11 @@ final class InMemoryPhotos implements Photos, ListedPhotos, CountedPhotos
         return $this->photos[$id] ?? null;
     }
 
+    public function of(array $ids): array
+    {
+        return array_intersect_key($this->photos, array_flip($ids));
+    }
+
     public function page(PhotoFilter $filter, int $first, ?string $afterId): PhotoPage
     {
         $photos = $this->matching($filter);

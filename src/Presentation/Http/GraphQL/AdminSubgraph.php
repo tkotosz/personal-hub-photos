@@ -18,6 +18,8 @@ use App\Application\RequestLargePictures\Data\RequestedPhotos;
 use App\Application\RequestLargePictures\RequestLargePictures;
 use App\Application\ShowPhoto\Data\PhotoQuery;
 use App\Application\ShowPhoto\ShowPhoto;
+use App\Application\ShowPhotos\Data\PhotosByIdQuery;
+use App\Application\ShowPhotos\ShowPhotos;
 use App\Application\StartImport\Data\TakeoutToImport;
 use App\Application\StartImport\StartImport;
 use App\Domain\Clip;
@@ -28,10 +30,14 @@ use App\Domain\LargePictures;
 use App\Domain\NoSuchDirectory;
 use App\Domain\NoSuchPhoto;
 use App\Domain\Originals;
+use App\Domain\Photo;
 use App\Domain\PhotoKind;
 use App\Domain\Picture;
 use App\Domain\Thumbnails;
 use App\Domain\TooManyPhotos;
+use Closure;
+use GraphQL\Deferred;
+use GraphQL\Error\UserError;
 use PersonalHub\Sdk\GraphQL\Connection;
 use RuntimeException;
 use Tkotosz\GraphQLFederation\Subgraph;
@@ -48,14 +54,20 @@ use function Safe\file_get_contents;
 final class AdminSubgraph
 {
     private ?Subgraph $subgraph = null;
+    /** @var ReadTogether<string> */
+    private readonly ReadTogether $largePictures;
+    /** @var ReadTogether<Clip> */
+    private readonly ReadTogether $clips;
 
     public function __construct(
         private readonly Pipelines $pipelines,
         private readonly Thumbnails $thumbnails,
-        private readonly LargePictures $largePictures,
         private readonly Originals $originals,
-        private readonly Clips $clips,
+        LargePictures $largePictures,
+        Clips $clips,
     ) {
+        $this->largePictures = new ReadTogether($largePictures->filesOf(...));
+        $this->clips = new ReadTogether($clips->of(...));
     }
 
     public function subgraph(): Subgraph
@@ -65,13 +77,16 @@ final class AdminSubgraph
             resolvers: [
                 'Query.photos' => fn (mixed $root, array $args): array => $this->photos($args),
                 'Query.photo' => fn (mixed $root, array $args): ?array => $this->photo($args),
+                'Query.photosById' => fn (mixed $root, array $args): array => $this->photosById($args),
                 'Query.photoMonths' => fn (mixed $root, array $args): array => $this->months($args),
                 'Query.photoImports' => fn (mixed $root, array $args): array => $this->imports($args),
                 'Photo.thumbnail' => fn (mixed $photo): ?string => $this->thumbnail($photo),
                 'Photo.original' => fn (mixed $photo): ?array => $this->original($photo),
-                'Photo.large' => fn (mixed $photo): ?array => $this->large($photo),
-                'Photo.clip' => fn (mixed $photo): ?array => $this->clip($photo),
-                'Photo.clipState' => fn (mixed $photo): ?string => $this->clipOf($photo)?->state->value,
+                'Photo.large' => fn (mixed $photo): ?Deferred => $this->large($photo),
+                'Photo.clip' => fn (mixed $photo): mixed => $this->ofClip($photo, static fn (Clip $clip): ?array
+                    => $clip->fileId === null ? null : ['id' => $clip->fileId]),
+                'Photo.clipState' => fn (mixed $photo): mixed
+                    => $this->ofClip($photo, static fn (Clip $clip): string => $clip->state->value),
                 'Mutation.importPhotos' => fn (mixed $root, array $args): array => $this->import($args),
                 'Mutation.makeLargePictures' => fn (mixed $root, array $args): array => $this->enlarge($args),
                 'Mutation.makeClips' => fn (mixed $root, array $args): array => $this->makeClips($args),
@@ -122,6 +137,29 @@ final class AdminSubgraph
         return $photo instanceof NoSuchPhoto ? null : PhotoAnswer::of($photo);
     }
 
+    /**
+     * @param array<string, mixed> $args
+     * @return list<array<string, mixed>|null>
+     */
+    private function photosById(array $args): array
+    {
+        $ids = is_array($args['ids'] ?? null) ? array_values(array_filter($args['ids'], is_string(...))) : [];
+        $found = $this->pipelines->run(ShowPhotos::class, new PhotosByIdQuery($ids));
+
+        return match (true) {
+            $found instanceof BrokenPipe => throw new RuntimeException(
+                'The photos could not be read',
+                0,
+                $found->exception,
+            ),
+            $found instanceof TooManyPhotos => throw new UserError(self::tooMany($found)),
+            default => array_map(
+                static fn (?Photo $photo): ?array => $photo === null ? null : PhotoAnswer::of($photo),
+                $found->photos,
+            ),
+        };
+    }
+
     private function thumbnail(mixed $photo): ?string
     {
         $id = is_array($photo) ? ($photo[PhotoAnswer::THUMBNAIL_ID] ?? null) : null;
@@ -139,25 +177,22 @@ final class AdminSubgraph
         return $file === null ? null : ['id' => $file];
     }
 
-    /** @return array<string, mixed>|null */
-    private function large(mixed $photo): ?array
+    private function large(mixed $photo): ?Deferred
     {
         $id = is_array($photo) ? ($photo['id'] ?? null) : null;
-        $file = is_string($id) ? $this->largePictures->fileOf($id) : null;
 
-        return $file === null ? null : ['id' => $file];
+        return is_string($id)
+            ? $this->largePictures->of($id, static fn (?string $file): ?array
+                => $file === null ? null : ['id' => $file])
+            : null;
     }
 
-    /** @return array<string, mixed>|null */
-    private function clip(mixed $photo): ?array
-    {
-        $file = $this->clipOf($photo)?->fileId;
-
-        return $file === null ? null : ['id' => $file];
-    }
-
-    /** Null for a photo. */
-    private function clipOf(mixed $photo): ?Clip
+    /**
+     * What a field says about the clip of a video. Null for a photo.
+     *
+     * @param Closure(Clip): mixed $answer
+     */
+    private function ofClip(mixed $photo, Closure $answer): mixed
     {
         $picture = is_array($photo) ? ($photo[PhotoAnswer::PICTURE] ?? null) : null;
         $id = is_array($photo) ? ($photo['id'] ?? null) : null;
@@ -165,7 +200,9 @@ final class AdminSubgraph
             return null;
         }
 
-        return $picture->isForAClip() ? $this->clips->of($id) : new Clip(ClipState::TooLong);
+        return $picture->isForAClip()
+            ? $this->clips->of($id, static fn (?Clip $clip): mixed => $answer($clip ?? new Clip(ClipState::None)))
+            : $answer(new Clip(ClipState::TooLong));
     }
 
     /**
@@ -282,14 +319,16 @@ final class AdminSubgraph
         return array_values(array_filter($ids, is_string(...)));
     }
 
+    private static function tooMany(TooManyPhotos $error): string
+    {
+        return "These are $error->photos photos; at most $error->most can be asked for at once.";
+    }
+
     /** @return array<string, mixed> the payload when nothing was asked for */
     private static function refused(TooManyPhotos|NoSuchPhoto $error): array
     {
         [$code, $message] = $error instanceof TooManyPhotos
-            ? [
-                'TOO_MANY_PHOTOS',
-                "These are $error->photos photos; at most $error->most can be asked for at once.",
-            ]
+            ? ['TOO_MANY_PHOTOS', self::tooMany($error)]
             : ['NO_SUCH_PHOTO', "There is no photo $error->id."];
 
         return ['photos' => [], 'userErrors' => [[

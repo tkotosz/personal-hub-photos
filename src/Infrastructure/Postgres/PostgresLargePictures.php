@@ -65,14 +65,20 @@ final readonly class PostgresLargePictures implements LargePictures
         $this->end($wanted, null, $why);
     }
 
-    public function fileOf(string $photoId): ?string
+    public function filesOf(array $photoIds): array
     {
-        if (!Store::isUuid($photoId)) {
-            return null;
+        $files = [];
+        $rows = $this->store->rows(
+            'SELECT photo_id, file_id FROM large_pictures '
+            . 'WHERE photo_id = ANY (CAST(? AS uuid[])) AND file_id IS NOT NULL',
+            [Store::uuids($photoIds)],
+        );
+        foreach ($rows as $row) {
+            $row = new Row($row);
+            $files[$row->text('photo_id')] = $row->text('file_id');
         }
-        $row = $this->store->row('SELECT file_id FROM large_pictures WHERE photo_id = ?', [$photoId]);
 
-        return $row === null ? null : new Row($row)->maybeText('file_id');
+        return $files;
     }
 
     private function end(WantedPicture $wanted, ?string $fileId, ?string $problem): void

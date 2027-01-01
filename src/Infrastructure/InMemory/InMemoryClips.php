@@ -102,15 +102,12 @@ final class InMemoryClips implements Clips
         ];
     }
 
-    public function of(string $photoId): Clip
+    public function of(array $photoIds): array
     {
-        $clip = $this->clips[$photoId] ?? null;
-
-        return new Clip(match (true) {
-            $clip === null => ClipState::None,
+        return array_map(static fn (array $clip): Clip => new Clip(match (true) {
             $clip['fileId'] !== null => ClipState::Ready,
             $clip['problem'] !== null => ClipState::Failed,
             default => ClipState::Waiting,
-        }, $clip['fileId'] ?? null);
+        }, $clip['fileId']), array_intersect_key($this->clips, array_flip($photoIds)));
     }
 }

@@ -9,8 +9,10 @@ It is built with the [Turnout](https://turnout.readthedocs.io/) framework and me
 service contract (personal-hub `docs/architecture.md`, section 7).
 
 - **Admin GraphQL** at `/graphql/admin`: a Federation v2 subgraph (`schema/admin.graphql`): photos by
-  time, place, person, text and kind; how many each month has; the imports; starting an import; asking for
-  large pictures and for clips.
+  time, place, person, text and kind, or up to 200 by their ids; how many each month has; the imports; starting
+  an import; asking for large pictures and for clips.
+- **The thumbnails** at `/thumbnails/<id>.webp` (`Photo.thumbnailPath`), the one thing the owner's browser gets from
+  here itself. There is no login code: whatever gives it a route from outside has to ask for the login first.
 - **Tools** at `/mcp-tools/admin.graphql`: `photos_find`, `photos_get`, `photos_imports`,
   `photos_import`.
 - **Events** as CloudEvents: `photos.import.finished` and `photos.notification.requested` at the end
@@ -68,7 +70,9 @@ is not made again.
 `Photo.original` is the file Google Photos shows of a photo: the edited copy when the latest import had one, or else
 its own. It is the whole file, with where it was taken, so it is for the owner; what others see is made of the large picture.
 
-**The thumbnails** are WebP files in `var/thumbnails`, at most 400 pixels, about 10 KB each. After
+**The thumbnails** are WebP files in `var/thumbnails`, at most 400 pixels, about 10 to 30 KB each. One's id is made
+from its content, so what is at its address never changes and browsers keep it for a year: a photo that shows another
+picture after an import has another address. `Photo.thumbnail` is the picture itself in Base64, for what needs it. After
 each part they are also packed into one ZIP file in the hub's files (`photos/thumbnails/…`). On a
 new disk `vendor/bin/turnout thumbnails:restore` brings them back.
 
@@ -125,7 +129,8 @@ made by the tests.
 ## The image
 
 `tkotosz/personal-hub-photos:X.Y.Z`, published by the release `vX.Y.Z`. HTTP on port 8080:
-`/graphql/admin`, `/mcp-tools/admin.graphql`, `/health`, `/metrics`.
+`/graphql/admin`, `/thumbnails/<id>.webp`, `/mcp-tools/admin.graphql`, `/health`, `/metrics`. Only
+`/thumbnails/` is for a route from outside, for GET and behind a login.
 
 | Setting | What it is |
 |---|---|

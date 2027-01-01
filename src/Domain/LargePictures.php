@@ -51,8 +51,10 @@ interface LargePictures
     public function failed(WantedPicture $wanted, string $why): void;
 
     /**
-     * @return string|null the id of the photo's large picture in the hub's files; null when there is none (yet)
+     * @param list<string> $photoIds
+     * @return array<string, string> the id of each one's large picture in the hub's files, by the photo's id; without
+     *     those that have none (yet)
      * @throws RuntimeException the store is down
      */
-    public function fileOf(string $photoId): ?string;
+    public function filesOf(array $photoIds): array;
 }

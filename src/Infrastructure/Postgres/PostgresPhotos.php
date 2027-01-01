@@ -101,6 +101,21 @@ final readonly class PostgresPhotos implements Photos, ListedPhotos, CountedPhot
         return $row === null ? null : self::photo(new Row($row));
     }
 
+    public function of(array $ids): array
+    {
+        $photos = [];
+        $rows = $this->store->rows(
+            'SELECT ' . self::COLUMNS . ' FROM photos p WHERE p.id = ANY (CAST(? AS uuid[]))',
+            [Store::uuids($ids)],
+        );
+        foreach ($rows as $row) {
+            $photo = self::photo(new Row($row));
+            $photos[$photo->id] = $photo;
+        }
+
+        return $photos;
+    }
+
     public function page(PhotoFilter $filter, int $first, ?string $afterId): PhotoPage
     {
         [$where, $parameters] = self::where($filter);

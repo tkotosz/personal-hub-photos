@@ -102,16 +102,17 @@ final class ClipsTest extends TestCase
         [$clips, $originals, $photos] = $adapter();
         $video = self::video($photos, 'show');
         $wanted = self::original($originals, $video, 'show.mp4', 1);
-        self::assertEquals(new Clip(ClipState::None), $clips->of($video));
-        self::assertEquals(new Clip(ClipState::None), $clips->of('no id'));
+        self::assertSame([], $clips->of([$video]));
+        self::assertSame([], $clips->of(['no id']));
+        self::assertSame([], $clips->of([]));
 
         $clips->want([$video], self::at('10:00'));
-        self::assertEquals(new Clip(ClipState::Waiting), $clips->of($video));
+        self::assertEquals([$video => new Clip(ClipState::Waiting)], $clips->of([$video]));
         $clips->next(self::at('10:00'));
         $clips->made($wanted, self::CLIP);
         $clips->want([$video], self::at('11:00'));
 
-        self::assertEquals(new Clip(ClipState::Ready, self::CLIP), $clips->of($video));
+        self::assertEquals([$video => new Clip(ClipState::Ready, self::CLIP)], $clips->of([$video]));
         self::assertNull($clips->next(self::at('12:00')));
     }
 
@@ -124,19 +125,20 @@ final class ClipsTest extends TestCase
         $wanted = self::original($originals, $video, 'show.mp4', 1);
         $clips->want([$video], self::at('10:00'));
         foreach (['10:00', '10:05', '10:10'] as $time) {
-            self::assertEquals(new Clip(ClipState::Waiting), $clips->of($video));
+            self::assertEquals([$video => new Clip(ClipState::Waiting)], $clips->of([$video]));
             self::assertEquals($wanted, $clips->next(self::at($time)));
             $clips->failed($wanted, 'it has no picture');
             self::assertNull($clips->next(self::at($time)), 'not at once');
         }
-        self::assertEquals(new Clip(ClipState::Failed), $clips->of($video));
+        self::assertEquals([$video => new Clip(ClipState::Failed)], $clips->of([$video]));
         self::assertNull($clips->next(self::at('12:00')));
 
         $clips->want([$video], self::at('12:00'));
 
         self::assertEquals($wanted, $clips->next(self::at('12:00')));
         $clips->failed($wanted, 'it has no picture');
-        self::assertEquals(new Clip(ClipState::Waiting), $clips->of($video), 'it is counted from the start');
+        // it is counted from the start
+        self::assertEquals([$video => new Clip(ClipState::Waiting)], $clips->of([$video]));
     }
 
     /** @param Closure(): array{Clips, Originals, Photos, Imports} $adapter */
@@ -152,7 +154,7 @@ final class ClipsTest extends TestCase
             $clips->hadNoRoom($wanted, self::at($time));
             self::assertNull($clips->next(self::at($later)));
         }
-        self::assertEquals(new Clip(ClipState::Waiting), $clips->of($video));
+        self::assertEquals([$video => new Clip(ClipState::Waiting)], $clips->of([$video]));
     }
 
     /** @param Closure(): array{Clips, Originals, Photos, Imports} $adapter */
@@ -190,7 +192,28 @@ final class ClipsTest extends TestCase
         $imports->finish($import->id, new ImportReport(0, 0, []), self::at('11:30'));
 
         self::assertEquals($edited, $clips->next(self::at('11:30')));
-        self::assertSame(self::CLIP, $clips->of($video)->fileId, 'the old one stays until then');
+        // the old one stays until then
+        self::assertEquals([$video => new Clip(ClipState::Ready, self::CLIP)], $clips->of([$video]));
+    }
+
+    /** @param Closure(): array{Clips, Originals, Photos, Imports} $adapter */
+    #[DataProvider('adapters')]
+    public function testTheClipsOfManyAreReadAtOnce(Closure $adapter): void
+    {
+        [$clips, $originals, $photos] = $adapter();
+        [$show, $waves, $march] = array_map(
+            static fn (string $name): string => self::video($photos, $name),
+            ['show', 'waves', 'march'],
+        );
+        $clips->want([$show, $waves], self::at('10:00'));
+        $clips->made(self::original($originals, $waves, 'waves.mp4', 1), self::CLIP);
+
+        $found = $clips->of([$march, 'no id', $waves, $show]);
+
+        ksort($found);
+        $expected = [$show => new Clip(ClipState::Waiting), $waves => new Clip(ClipState::Ready, self::CLIP)];
+        ksort($expected);
+        self::assertEquals($expected, $found);
     }
 
     /** Only in PostgreSQL, where two processes can meet. */
