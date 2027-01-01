@@ -39,7 +39,7 @@ final readonly class CommandClips implements ClipMaker
         ];
         $made = self::run([
             'nice', '-n', '19', 'ffmpeg', '-v', 'error', '-nostdin', '-y', '-threads', self::THREADS, '-i', $path,
-            '-map', '0:V:0', '-map', '0:a:0?', '-map_metadata', '-1', '-map_chapters', '-1',
+            '-map', '0:V:0', ...self::soundOf($path), '-map_metadata', '-1', '-map_chapters', '-1',
             '-filter_threads', self::THREADS, '-vf', implode(',', $filters),
             '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-threads', self::THREADS,
             '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-movflags', '+faststart', $clip,
@@ -51,6 +51,28 @@ final readonly class CommandClips implements ClipMaker
         $pictures = self::run(self::probe($clip, 'v:0', 'nb_frames'));
 
         return (int) (is_string($pictures) ? $pictures : 0) > 0 ? $clip : new NoClip('it has no picture');
+    }
+
+    /**
+     * The first sound track ffmpeg has a decoder for: iPhones write spatial audio, which it has none for, and one such
+     * track would end the whole clip. Without any the clip is silent.
+     *
+     * @return list<string>
+     */
+    private static function soundOf(string $path): array
+    {
+        $tracks = self::run(self::probe($path, 'a', 'index'));
+        foreach (is_string($tracks) ? array_filter(explode("\n", $tracks), is_numeric(...)) : [] as $track) {
+            $heard = self::run([
+                'ffmpeg', '-v', 'error', '-nostdin', '-i', $path,
+                '-map', "0:$track", '-frames:a', '1', '-f', 'null', '-',
+            ]);
+            if (is_string($heard)) {
+                return ['-map', "0:$track"];
+            }
+        }
+
+        return [];
     }
 
     /**

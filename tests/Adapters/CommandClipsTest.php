@@ -131,6 +131,25 @@ final class CommandClipsTest extends TestCase
         }
     }
 
+    /** As an iPhone's spatial audio: a sound track no ffmpeg reads, here one that only says so. */
+    public function testASoundTrackNobodyReadsIsLeftOut(): void
+    {
+        $unread = ['-f', 'lavfi', '-i', 'sine=sample_rate=48000', '-map', '0:v', '-map', '1:a', '-c:a:0', 'alac'];
+        $files = [
+            'silent.mov' => [$unread, ['video']],
+            'second.mov' => [[...$unread, '-map', '1:a', '-c:a:1', 'aac'], ['video', 'audio']],
+        ];
+        foreach ($files as $name => [$options, $expected]) {
+            $path = $this->video($name, '320x180', 30, $options);
+            file_put_contents($path, str_replace('alac', 'apac', file_get_contents($path)));
+
+            $clip = self::clipOf($path);
+
+            self::assertSame($expected, array_column(self::streamsOf($clip), 'codec_type'), $name);
+            self::assertEqualsWithDelta(1.0, self::secondsOf($clip), 0.1);
+        }
+    }
+
     public function testAFileThatIsNoVideoGivesNoneAndSaysWhy(): void
     {
         $broken = "{$this->folder->path}/broken.mp4";
