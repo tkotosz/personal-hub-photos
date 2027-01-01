@@ -6,6 +6,7 @@ namespace App\Presentation\Http\GraphQL;
 
 use Closure;
 use GraphQL\Deferred;
+use RuntimeException;
 
 /**
  * Reads what a field says for all photos of an answer at once: each photo's resolver only names it, and GraphQL asks
@@ -19,6 +20,8 @@ final class ReadTogether
     private array $named = [];
     /** @var array<string, T> */
     private array $read = [];
+    /** Why the last reading failed: it is not tried again for each of its photos. */
+    private ?RuntimeException $failure = null;
 
     /** @param Closure(list<string>): array<string, T> $all what is there, by id */
     public function __construct(private readonly Closure $all)
@@ -32,11 +35,22 @@ final class ReadTogether
 
         return new Deferred(function () use ($id, $answer): mixed {
             if ($this->named !== []) {
-                $this->read = ($this->all)(array_keys($this->named)) + $this->read;
-                $this->named = [];
+                $this->readNamed();
             }
 
-            return $answer($this->read[$id] ?? null);
+            return $this->failure === null ? $answer($this->read[$id] ?? null) : throw $this->failure;
         });
+    }
+
+    private function readNamed(): void
+    {
+        $ids = array_keys($this->named);
+        $this->named = [];
+        $this->failure = null;
+        try {
+            $this->read = ($this->all)($ids) + $this->read;
+        } catch (RuntimeException $exception) {
+            $this->failure = $exception;
+        }
     }
 }
