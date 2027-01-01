@@ -15,6 +15,7 @@ use App\Domain\SamePhotos;
 use App\Domain\Takeouts;
 use App\Domain\Thumbnails;
 use App\Infrastructure\Events\CorrelationIdExtension;
+use App\Infrastructure\HubFiles;
 use App\Infrastructure\Originals\ServiceOriginalFiles;
 use App\Infrastructure\Pictures\CommandPictures;
 use App\Infrastructure\Pictures\ServiceLargePictureFiles;
@@ -68,6 +69,15 @@ use Turnout\Trace\Traces;
 $required = static fn (Container $c, string $name): string => $c->get(Environment::class)->variable($name)
     ?? throw new LogicException("$name is not set (README, \"The image\")");
 
+// the originals that large pictures are made of, in a work folder of their own: a video can have
+// gigabytes (`buffer`, `timeout`: as for the Takeouts)
+$hubFiles = static fn (Container $c, string $folder): HubFiles => new HubFiles(
+    new RetryableHttpClient(HttpClient::create(['buffer' => false, 'timeout' => 1800])),
+    $required($c, 'FILES_URL'),
+    $required($c, 'SERVICE_TOKEN'),
+    dirname(__DIR__) . "/var/work/$folder",
+);
+
 return [
     // the service over HTTP, the middleware every request goes through first, its console commands
     Application::class => Api::class,
@@ -111,13 +121,9 @@ return [
         dirname(__DIR__) . '/var/work/originals',
     ),
 
-    // the large pictures there, and the originals they are made of: a video can have gigabytes (`buffer`,
-    // `timeout`: as for the Takeouts)
+    // the large pictures there
     LargePictureFiles::class => static fn (Container $c): LargePictureFiles => new ServiceLargePictureFiles(
-        new RetryableHttpClient(HttpClient::create(['buffer' => false, 'timeout' => 1800])),
-        $required($c, 'FILES_URL'),
-        $required($c, 'SERVICE_TOKEN'),
-        dirname(__DIR__) . '/var/work/large',
+        $hubFiles($c, 'large'),
     ),
 
     // the photo and video files read by vips and ffmpeg; the thumbnails in a folder (a volume on the hub)

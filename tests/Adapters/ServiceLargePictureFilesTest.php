@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Adapters;
 
 use App\Domain\WantedPicture;
+use App\Infrastructure\HubFiles;
 use App\Infrastructure\Pictures\ServiceLargePictureFiles;
 use App\Tests\Support\FilesServer;
 use App\Tests\Support\Folder;
@@ -29,12 +30,12 @@ final class ServiceLargePictureFilesTest extends TestCase
     {
         $this->folder = new Folder();
         $this->server = FilesServer::start("{$this->folder->path}/server");
-        $this->files = new ServiceLargePictureFiles(
+        $this->files = new ServiceLargePictureFiles(new HubFiles(
             HttpClient::create(['buffer' => false, 'timeout' => 10]),
             $this->server->url,
             'photos.token',
             "{$this->folder->path}/work/large",
-        );
+        ));
     }
 
     protected function tearDown(): void
