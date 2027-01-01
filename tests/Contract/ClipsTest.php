@@ -141,6 +141,22 @@ final class ClipsTest extends TestCase
 
     /** @param Closure(): array{Clips, Originals, Photos, Imports} $adapter */
     #[DataProvider('adapters')]
+    public function testOneTheDiskHadNoRoomForWaitsAnHourEachTimeAndNeverFails(Closure $adapter): void
+    {
+        [$clips, $originals, $photos] = $adapter();
+        $video = self::video($photos, 'show');
+        $wanted = self::original($originals, $video, 'show.mp4', 1);
+        $clips->want([$video], self::at('10:00'));
+        foreach (['10:00' => '10:59', '11:00' => '11:59', '12:00' => '12:59', '13:00' => '13:59'] as $time => $later) {
+            self::assertEquals($wanted, $clips->next(self::at($time)));
+            $clips->hadNoRoom($wanted, self::at($time));
+            self::assertNull($clips->next(self::at($later)));
+        }
+        self::assertEquals(new Clip(ClipState::Waiting), $clips->of($video));
+    }
+
+    /** @param Closure(): array{Clips, Originals, Photos, Imports} $adapter */
+    #[DataProvider('adapters')]
     public function testAVideoThatTurnsOutTooLongOrAPhotoGetsNone(Closure $adapter): void
     {
         [$clips, $originals, $photos] = $adapter();

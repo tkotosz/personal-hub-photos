@@ -9,6 +9,8 @@ Feature: Make a clip
     - A video whose file no import brought yet gets its clip once one did.
     - A clip that fails three times has failed: it is not tried again until it is asked for again.
     - Files out of reach are no failure: the clip is made some minutes later.
+    - A clip the hub's files don't take has failed once more: making it again costs as much as the first time.
+    - A disk without room is no failure: the video is looked at again an hour later, and the others go on.
 
   Background:
     Given the Takeout "spring" holds
@@ -91,4 +93,32 @@ Feature: Make a clip
     When the hub's files are out of reach for a clip 4 times, 5 minutes apart
     Then the clip of "show" is waiting
     When the wanted clips are made
+    Then the clip of "show" is ready
+
+  Scenario: Files that don't take the clip
+    Given "spring" was imported
+    And clips of "show" were asked for
+    And the hub's files take no clip
+    When the wanted clips are made
+    Then the clip of "show" is waiting
+    When 5 minutes pass
+    And the wanted clips are made
+    And 5 minutes pass
+    And the wanted clips are made
+    Then the clip of "show" has failed
+    And 3 clips were tried
+
+  Scenario: A disk without room for a video
+    Given "spring" was imported
+    And clips of "show, waves" were asked for
+    And the disk has no room for "show.mp4"
+    When the wanted clips are made
+    Then the clip of "show" is waiting
+    And the clip of "waves" is ready
+    When the disk has room for "show.mp4" again
+    And 55 minutes pass
+    And the wanted clips are made
+    Then the clip of "show" is waiting
+    When 5 minutes pass
+    And the wanted clips are made
     Then the clip of "show" is ready

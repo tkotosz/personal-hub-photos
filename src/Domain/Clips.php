@@ -25,6 +25,9 @@ interface Clips
     /** minutes until one that failed or was broken off is given out again */
     public const int WAIT = 5;
 
+    /** minutes until one the disk had no room for is given out again */
+    public const int WAIT_FOR_ROOM = 60;
+
     /**
      * Keeps that these videos are wanted as clips. One that is wanted already stays as it is; one that
      * failed is tried again.
@@ -55,6 +58,13 @@ interface Clips
      * @throws RuntimeException the store is down
      */
     public function failed(WantedClip $wanted, string $why): void;
+
+    /**
+     * The disk had no room for it: it waits for `WAIT_FOR_ROOM` minutes, and nothing is counted.
+     *
+     * @throws RuntimeException the store is down
+     */
+    public function hadNoRoom(WantedClip $wanted, DateTimeImmutable $at): void;
 
     /**
      * The clip of a video that is not too long for one.

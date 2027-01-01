@@ -100,11 +100,14 @@ The mutation `makeClips` asks for the clips of up to 50 videos. A clip is a copy
   the same. In 4K it was up to four times as long as the video.
 - A video longer than 15 minutes gets none (`TOO_LONG`), nor does a photo. Asking for one is no error.
 - One that fails is tried again five minutes later, and after the third time it is `FAILED`, until it is asked for again. The
-  log says why each time. A process that was stopped, files out of reach and a disk without room are no failures: that
-  clip is made from its start later, after those not tried yet.
+  log says why each time. A clip the hub's files don't take (the owner's Drive is full) is such a failure: the work was done. A
+  process that was stopped and files out of reach before it began are none: that clip is made from its start later,
+  after those not tried yet.
 - As with the large pictures, a video without its file waits for the import that brings it, and one that shows another
   file after an import gets a new clip.
-- On the disk it needs twice the video's size and 2 GB that stay free; with less it does not begin.
+- On the disk it needs twice the video's size and 2 GB that stay free. With less it does not begin: the log says so as a
+  warning, the other clips go on, and it is looked at again an hour later, as often as it takes. Until then it is `WAITING`.
+- Its sound is that of the first track ffmpeg can read, as some phones add one in a format of their own; without any it is silent.
 
 ## Working on it
 

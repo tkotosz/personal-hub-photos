@@ -39,16 +39,16 @@ final readonly class PostgresClips implements Clips
             return null;
         }
         $row = $this->store->row(
-            'UPDATE clips SET begun_at = ? FROM ('
+            'UPDATE clips SET again_at = ? FROM ('
             . 'SELECT w.photo_id, shown.sha256, shown.file_id, shown.path, shown.bytes FROM clips w '
             . "JOIN photos p ON p.id = w.photo_id AND p.kind = 'video' AND coalesce(p.duration_seconds, 0) <= ? "
             . ShownOriginal::JOIN
-            . 'WHERE (w.begun_at IS NULL OR w.begun_at <= ?) AND (w.sha256 IS NULL OR (w.sha256 <> shown.sha256 '
+            . 'WHERE (w.again_at IS NULL OR w.again_at <= ?) AND (w.sha256 IS NULL OR (w.sha256 <> shown.sha256 '
             . 'AND NOT EXISTS (SELECT 1 FROM imports WHERE finished_at IS NULL))) '
-            . 'ORDER BY w.begun_at NULLS FIRST, w.asked_at, w.photo_id LIMIT 1) wanted '
+            . 'ORDER BY w.again_at NULLS FIRST, w.asked_at, w.photo_id LIMIT 1) wanted '
             . 'WHERE clips.photo_id = wanted.photo_id '
             . 'RETURNING wanted.photo_id, wanted.sha256, wanted.file_id, wanted.path, wanted.bytes',
-            [Store::time($at), self::LONGEST, Store::time($at->modify('-' . self::WAIT . ' minutes'))],
+            [Store::time($at->modify('+' . self::WAIT . ' minutes')), self::LONGEST, Store::time($at)],
         );
         if ($row === null) {
             return null;
@@ -80,6 +80,14 @@ final readonly class PostgresClips implements Clips
         }
     }
 
+    public function hadNoRoom(WantedClip $wanted, DateTimeImmutable $at): void
+    {
+        $this->store->rows(
+            'UPDATE clips SET again_at = ? WHERE photo_id = ?',
+            [Store::time($at->modify('+' . self::WAIT_FOR_ROOM . ' minutes')), $wanted->photoId],
+        );
+    }
+
     public function of(string $photoId): Clip
     {
         $row = Store::isUuid($photoId)
@@ -99,7 +107,7 @@ final readonly class PostgresClips implements Clips
     private function end(WantedClip $wanted, ?string $fileId, ?string $problem): void
     {
         $this->store->rows(
-            'UPDATE clips SET sha256 = ?, file_id = ?, problem = ?, begun_at = NULL, failures = 0 WHERE photo_id = ?',
+            'UPDATE clips SET sha256 = ?, file_id = ?, problem = ?, again_at = NULL, failures = 0 WHERE photo_id = ?',
             [$wanted->sha256, $fileId, $problem, $wanted->photoId],
         );
     }

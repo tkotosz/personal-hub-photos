@@ -58,6 +58,24 @@ final class MakeClipContext implements Context
         $this->files->deleted[$name] = true;
     }
 
+    #[Given("the hub's files take no clip")]
+    public function theFilesTakeNoClip(): void
+    {
+        $this->files->takesNone = true;
+    }
+
+    #[Given('the disk has no room for :name')]
+    public function theDiskHasNoRoomFor(string $name): void
+    {
+        $this->files->tooLarge[$name] = true;
+    }
+
+    #[When('the disk has room for :name again')]
+    public function theDiskHasRoomAgain(string $name): void
+    {
+        unset($this->files->tooLarge[$name]);
+    }
+
     #[When('the wanted clips are made')]
     public function theWantedClipsAreMade(): void
     {

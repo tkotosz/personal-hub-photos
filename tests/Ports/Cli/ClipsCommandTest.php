@@ -44,6 +44,7 @@ final class ClipsCommandTest extends TestCase
         yield [new ClipProgress(ClipStep::Nothing), 0];
         yield [new ClipProgress(ClipStep::Made, 'a video'), 0];
         yield [new ClipProgress(ClipStep::Failed, 'a video', 'why'), 0];
+        yield [new ClipProgress(ClipStep::NoRoom, 'a video', 'why'), 0];
         yield [new BrokenPipe(new RuntimeException('out of reach'), 'a step'), 1];
     }
 }

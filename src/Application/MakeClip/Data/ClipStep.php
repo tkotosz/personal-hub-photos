@@ -10,4 +10,6 @@ enum ClipStep
     case Nothing;
     case Made;
     case Failed;
+    /** the disk has no room for it now */
+    case NoRoom;
 }

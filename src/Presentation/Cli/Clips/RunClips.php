@@ -21,8 +21,8 @@ use Turnout\Pipeline\Stop;
 use Turnout\Pipelines;
 
 /**
- * One clip after another, until asked to stop. One that broke (the database or the hub's files out of reach, no
- * room on the disk) is waited after, longer each time; after `FailedRounds::LIMIT` in a row it ends with a failure,
+ * One clip after another, until asked to stop. One that broke (the database or the hub's files out of reach) is
+ * waited after, longer each time; after `FailedRounds::LIMIT` in a row it ends with a failure,
  * so its container starts again with new connections.
  */
 final readonly class RunClips
@@ -78,6 +78,10 @@ final readonly class RunClips
             $progress->step === ClipStep::Made => $this->logger->info('Clip made in {seconds} s: {photo}', [
                 'seconds' => time() - $began,
                 'photo' => $progress->photoId,
+            ]),
+            $progress->step === ClipStep::NoRoom => $this->logger->warning('The clip of {photo} waits: {why}', [
+                'photo' => $progress->photoId,
+                'why' => $progress->why,
             ]),
             $progress->step === ClipStep::Failed => $this->logger->warning('No clip of {photo}: {why}', [
                 'photo' => $progress->photoId,

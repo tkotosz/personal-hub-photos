@@ -14,12 +14,12 @@ use DateTimeImmutable;
 final class InMemoryClips implements Clips
 {
     private const array ASKED_FOR = [
-        'begunAt' => null, 'failures' => 0, 'sha256' => null, 'fileId' => null, 'problem' => null,
+        'againAt' => null, 'failures' => 0, 'sha256' => null, 'fileId' => null, 'problem' => null,
     ];
 
     /**
      * @var array<string, array{
-     *     begunAt: ?DateTimeImmutable, failures: int, sha256: ?string, fileId: ?string, problem: ?string,
+     *     againAt: ?DateTimeImmutable, failures: int, sha256: ?string, fileId: ?string, problem: ?string,
      * }> by the video's id, in the order they were asked for
      */
     private array $clips = [];
@@ -44,20 +44,19 @@ final class InMemoryClips implements Clips
     public function next(DateTimeImmutable $at): ?WantedClip
     {
         $isImporting = $this->imports->unfinished() !== null;
-        $again = $at->modify('-' . self::WAIT . ' minutes');
         $clips = $this->clips;
-        uasort($clips, static fn (array $a, array $b): int => $a['begunAt'] <=> $b['begunAt']);
+        uasort($clips, static fn (array $a, array $b): int => $a['againAt'] <=> $b['againAt']);
         foreach ($clips as $photoId => $clip) {
             $shown = $this->originals->shownFileOf($photoId);
             if (
                 $shown?->fileId === null || $shown->path === null || $shown->sha256 === $clip['sha256']
                 || $this->photos->get($photoId)?->picture->isForAClip() !== true
                 || ($clip['sha256'] !== null && $isImporting)
-                || ($clip['begunAt'] !== null && $clip['begunAt'] > $again)
+                || ($clip['againAt'] !== null && $clip['againAt'] > $at)
             ) {
                 continue;
             }
-            $this->clips[$photoId]['begunAt'] = $at;
+            $this->clips[$photoId]['againAt'] = $at->modify('+' . self::WAIT . ' minutes');
 
             return new WantedClip(
                 $photoId,
@@ -93,6 +92,14 @@ final class InMemoryClips implements Clips
         $this->clips[$wanted->photoId] = $clip['failures'] < self::TRIES
             ? $clip
             : [...self::ASKED_FOR, 'sha256' => $wanted->sha256, 'problem' => $why];
+    }
+
+    public function hadNoRoom(WantedClip $wanted, DateTimeImmutable $at): void
+    {
+        $this->clips[$wanted->photoId] = [
+            ...$this->clips[$wanted->photoId] ?? self::ASKED_FOR,
+            'againAt' => $at->modify('+' . self::WAIT_FOR_ROOM . ' minutes'),
+        ];
     }
 
     public function of(string $photoId): Clip
